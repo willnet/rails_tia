@@ -15,7 +15,7 @@ RSpec.describe RailsTia::Metrics do
 
       expect(metrics.to_h).to include(
         'full_run' => false,
-        'predicted_spec_count' => 1,
+        'selected_spec_count' => 1,
         'total_spec_count' => 4,
         'spec_ratio' => 0.25,
       )
@@ -42,7 +42,8 @@ RSpec.describe RailsTia::Metrics do
         result: result(specs: SPECS, full_run: true, reason: 'Gemfile.lock が変更されたため'),
       )
 
-      expect(metrics.to_h).to include('full_run' => true, 'reason' => 'Gemfile.lock が変更されたため')
+      expect(metrics.to_h).to include('full_run' => true, 'reason' => 'Gemfile.lock が変更されたため',
+                                      'selected_spec_count' => 4, 'total_spec_count' => 4)
       expect(metrics.summary).to include 'Gemfile.lock が変更されたため'
     end
   end
@@ -52,7 +53,7 @@ RSpec.describe RailsTia::Metrics do
       config = config_for(root)
       path = described_class.new(config: config, result: result(specs: SPECS.first(2))).write
 
-      expect(JSON.parse(File.read(path))).to include('predicted_spec_count' => 2)
+      expect(JSON.parse(File.read(path))).to include('selected_spec_count' => 2)
     end
   end
 end

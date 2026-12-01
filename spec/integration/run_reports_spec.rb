@@ -103,16 +103,20 @@ RSpec.describe 'CI run reports' do
   it 'distinguishes successful empty selections, full runs, failed input, and disabled reporting' do
     args = %w(select --changed-files-from changes)
     File.write(File.join(@root, 'changes'), "unused.rb\n")
+    FileUtils.mkdir_p(File.join(@root, 'spec'))
+    File.write(File.join(@root, 'spec/sample_spec.rb'), '')
     expect(cli(*args, overrides: { 'RAILS_TIA_REPORT_DIR' => '' }).first).to eq("spec\n")
     expect(File.exist?(@reports)).to be(false)
 
     expect(cli(*args).first).to eq("spec\n")
     expect(records('select').values.first).to include('full_run' => true, 'reason_code' => 'missing_map',
-                                                      'map_id' => nil, 'matches' => nil)
+                                                      'map_id' => nil, 'matches' => nil,
+                                                      'selected_spec_count' => 1, 'total_spec_count' => 1)
     RailsTia::Map.new(generated_at: Time.now).add('spec/sample_spec.rb', ['other.rb'])
       .dump(File.join(@root, 'tmp/rails_tia/map.json.gz'))
     expect(cli(*args).first).to be_empty
-    expect(records('select').values).to include(a_hash_including('full_run' => false, 'selected_specs' => []))
+    expect(records('select').values).to include(a_hash_including('full_run' => false, 'selected_specs' => [],
+                                                                  'selected_spec_count' => 0))
     stdout, _, status = cli('select', '--changed-files-from', 'absent')
     expect(status.exitstatus).to eq(1)
     expect(stdout).to be_empty

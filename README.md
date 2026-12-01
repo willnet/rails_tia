@@ -105,6 +105,18 @@ For Minitest, use `bundle exec ruby bin/rails test "${specs[@]}"` on the last li
 
 `select` sends its summary to standard error and writes metrics to `tmp/rails_tia/metrics.json` by default. Use `--metrics PATH` to change the output file or `--junit-dir DIR` to estimate time savings from JUnit timings.
 
+The metrics file contains these fields.
+
+| Field | Meaning |
+| --- | --- |
+| `full_run` | Whether `select` printed `full_run_token`. |
+| `reason` | Why the full suite runs, or `null` for a selection. |
+| `changed_file_count` | Number of changed files used for selection. |
+| `selected_spec_count` | Number of test files that run. A full run counts every discovered test file. |
+| `total_spec_count` | Number of test files matching `spec_glob`. |
+| `spec_ratio` | `selected_spec_count` divided by `total_spec_count`. |
+| `estimated_seconds`, `total_estimated_seconds`, `time_ratio` | JUnit-based durations of the tests that run and of all tests, and their ratio. Present only with `--junit-dir`. |
+
 ### Local Git and explicit changes
 
 Outside GitLab, automatic adapter selection uses Git. The Git adapter cannot fetch maps, so generate one locally or copy a merged map to `map.path`. It compares `origin/master...HEAD` by default. Set `RAILS_TIA_DIFF_BASE` to use another base, such as `origin/main`. Fetch enough history to include the common ancestor.
