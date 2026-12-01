@@ -1,5 +1,4 @@
 require 'fileutils'
-require 'stringio'
 require 'tmpdir'
 require 'zip'
 require 'rails_tia/http'
@@ -166,32 +165,64 @@ module RailsTia
         end
       end
 
-      # Enumerate job artifacts instead of guessing filenames or process counts.
       def download_fragments(job, dest_dir)
-        archive = http.get("/projects/#{project_id}/jobs/#{job['id']}/artifacts")
-        saved = []
-        Zip::File.open_buffer(StringIO.new(archive)) do |zip|
-          saved = zip.entries.reject(&:directory?).select { |entry| fragment_entry?(entry.name) }.sort_by(&:name)
-             .each_with_index.map do |entry, index|
-            # Do not use archive entry paths as output paths; avoid collisions and path traversal.
-            output = File.join(dest_dir, "job_#{job['id']}_#{index}_#{File.basename(entry.name)}")
-            File.binwrite(output, zip.get_input_stream(entry).read)
-            output
+        path = single_file_path
+        path ? [download_file(job, path, dest_dir)] : download_archive(job, dest_dir)
+      end
+
+      # A single file at a fixed path, such as a map merged in each job, can be extracted by GitLab
+      # so the rest of the artifacts (logs, coverage) is never transferred.
+      # GitLab does not document the status for a missing file, so every failure fails the fetch.
+      def download_file(job, path, dest_dir)
+        output = File.join(dest_dir, "job_#{job['id']}_0_#{File.basename(path)}")
+        http.download("/projects/#{project_id}/jobs/#{job['id']}/artifacts/#{encode_artifact_path(path)}", output)
+      rescue Http::NotFound => e
+        raise Map::FormatError, "#{path} not found in artifacts of #{job['name']}: #{e.message}"
+      rescue Http::Error => e
+        raise Map::FormatError, "Cannot fetch #{path} from artifacts of #{job['name']}: #{e.message}"
+      end
+
+      # Enumerate job artifacts instead of guessing filenames or process counts.
+      # Spool the archive to disk so large artifacts are not held in memory.
+      def download_archive(job, dest_dir)
+        Dir.mktmpdir('archive-', dest_dir) do |spool|
+          archive = http.download("/projects/#{project_id}/jobs/#{job['id']}/artifacts", File.join(spool, 'artifacts.zip'))
+          Zip::File.open(archive) do |zip|
+            zip.entries.reject(&:directory?).select { |entry| fragment_entry?(entry.name) }.sort_by(&:name)
+               .each_with_index.map do |entry, index|
+              # Do not use archive entry paths as output paths; avoid collisions and path traversal.
+              output = File.join(dest_dir, "job_#{job['id']}_#{index}_#{File.basename(entry.name)}")
+              entry.get_input_stream { |input| File.open(output, 'wb') { |file| IO.copy_stream(input, file) } }
+              output
+            end
           end
         end
-        saved
       rescue Http::Error, Zip::Error => e
         raise Map::FormatError, "Cannot fetch artifacts for #{job['name']}: #{e.message}"
+      end
+
+      def artifact_pattern
+        pattern = options['map_artifact_path']
+        pattern.to_s.empty? ? @config.map_fragment_dir.delete_prefix("#{@config.root}/") : pattern
+      end
+
+      def glob?(pattern) = pattern.match?(/[\*?\[{]/)
+
+      def single_file_path
+        pattern = artifact_pattern
+        pattern if !glob?(pattern) && pattern.end_with?('.json', '.json.gz')
+      end
+
+      # Keep slashes as in GitLab's documented example and encode each path segment.
+      def encode_artifact_path(path)
+        path.split('/').map { |segment| URI.encode_www_form_component(segment).gsub('+', '%20') }.join('/')
       end
 
       def fragment_entry?(name)
         return false unless name.end_with?('.json', '.json.gz')
 
-        pattern = options['map_artifact_glob']
-        if pattern.to_s.empty?
-          pattern = @config.map_fragment_dir.delete_prefix("#{@config.root}/")
-        end
-        pattern = "#{pattern.chomp('/')}/**/*.json*" unless pattern.match?(/[\*?\[{]/) || pattern.end_with?('.json', '.json.gz')
+        pattern = artifact_pattern
+        pattern = "#{pattern.chomp('/')}/**/*.json*" unless glob?(pattern) || pattern.end_with?('.json', '.json.gz')
         File.fnmatch?(pattern, name, Configuration::FNMATCH_FLAGS)
       end
     end

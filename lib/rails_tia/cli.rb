@@ -53,7 +53,7 @@ module RailsTia
       end
     rescue Ci::Gitlab::AuthenticationError, Ci::GithubActions::Error, Http::Error, Ci::Git::CommandError,
            Ci::UnknownAdapterError, Ci::Base::UnsupportedError, Map::FormatError, RunReport::Error,
-           StaticMapping::InvalidGlob, Fallback::InvalidForceValue, Errno::ENOENT => e
+           StaticMapping::InvalidGlob, Fallback::InvalidForceValue, RailsTia::Error, Errno::ENOENT => e
       warn "[rails_tia] #{e.message}"
       1
     end

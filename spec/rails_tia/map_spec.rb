@@ -96,6 +96,60 @@ RSpec.describe RailsTia::Map do
     end
   end
 
+  describe 'merging fragments from one commit' do
+    def fragment(dir, name, commit_sha: 'abc123', generated_at: Time.utc(2026, 9, 5))
+      described_class.new(generated_at: generated_at, commit_sha: commit_sha)
+        .add("spec/#{name}_spec.rb", ["app/#{name}.rb"]).dump(File.join(dir, "#{name}.json.gz"))
+    end
+
+    it 'keeps the commit and the oldest generation time' do
+      Dir.mktmpdir do |dir|
+        paths = [fragment(dir, 'a'), fragment(dir, 'b', generated_at: Time.utc(2026, 9, 1)), fragment(dir, 'c', commit_sha: nil)]
+
+        merged = described_class.merge_files(paths)
+
+        expect(merged.commit_sha).to eq 'abc123'
+        expect(merged.generated_at).to eq Time.utc(2026, 9, 1)
+        expect(merged.specs).to contain_exactly('spec/a_spec.rb', 'spec/b_spec.rb', 'spec/c_spec.rb')
+      end
+    end
+
+    it 'stays stale when any fragment is stale' do
+      Dir.mktmpdir do |dir|
+        stale = described_class.new(commit_sha: 'abc123').tap(&:mark_stale!).add('spec/b_spec.rb', ['app/b.rb'])
+          .dump(File.join(dir, 'b.json.gz'))
+
+        merged = described_class.merge_files([fragment(dir, 'a', generated_at: Time.now), stale])
+
+        expect(merged.stale?(max_age_days: 3)).to be true
+      end
+    end
+
+    it 'rejects fragments from different commits and names the fragment' do
+      Dir.mktmpdir do |dir|
+        other = fragment(dir, 'b', commit_sha: 'def456')
+
+        expect { described_class.merge_files([fragment(dir, 'a'), other]) }
+          .to raise_error(described_class::FormatError, /Cannot merge #{Regexp.escape(other)}: commit_sha mismatch: abc123 and def456/)
+      end
+    end
+
+    it 'makes map merge fail without writing a map' do
+      require 'rails_tia/cli'
+      Dir.mktmpdir do |root|
+        dir = File.join(root, 'fragments')
+        FileUtils.mkdir_p(dir)
+        fragment(dir, 'a')
+        fragment(dir, 'b', commit_sha: 'def456')
+        output = File.join(root, 'map.json.gz')
+
+        expect { expect(RailsTia::Cli.start(['map', 'merge', '--root', root, '--fragments', dir, '--output', output])).to eq(1) }
+          .to output(/\[rails_tia\] Cannot merge .*commit_sha mismatch/).to_stderr
+        expect(File.exist?(output)).to be(false)
+      end
+    end
+  end
+
   describe '#stale?' do
     it 'treats the map as stale once its maximum age has passed' do
       map = described_class.new(generated_at: Time.utc(2026, 9, 1))

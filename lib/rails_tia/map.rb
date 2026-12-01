@@ -32,7 +32,14 @@ module RailsTia
 
       # Merge fragments produced by parallel_tests processes and CI nodes.
       def merge_files(paths, &on_fragment)
-        paths.reduce(new) { |merged, path| merged.merge!(load(path, &on_fragment)) }
+        paths.reduce(new) do |merged, path|
+          fragment = load(path, &on_fragment)
+          begin
+            merged.merge!(fragment)
+          rescue FormatError => e
+            raise FormatError, "Cannot merge #{path}: #{e.message}"
+          end
+        end
       end
 
       private
@@ -84,7 +91,13 @@ module RailsTia
       @specs.empty?
     end
 
+    # Fragments from different commits describe different code, so refuse to label them as one commit.
+    # A fragment without a commit, such as one collected outside CI, is accepted.
     def merge!(other)
+      if @commit_sha && other.commit_sha && @commit_sha != other.commit_sha
+        raise FormatError, "commit_sha mismatch: #{@commit_sha} and #{other.commit_sha}"
+      end
+
       @specs.merge(other.specs)
       other.sources.each do |source|
         (@edges[source] ||= Set.new).merge(other.specs_for(source))

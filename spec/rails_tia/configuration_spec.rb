@@ -10,4 +10,33 @@ RSpec.describe RailsTia::Configuration do
       expect { described_class.new(config) }.to raise_error(RailsTia::Error, /rails.app_dirs/)
     end
   end
+
+  it 'reads the GitLab artifact path and rejects the former key' do
+    config = described_class.new({ 'ci' => { 'gitlab' => { 'map_artifact_path' => 'tmp/rails_tia/node-map.json.gz' } } })
+    expect(config.gitlab_options.fetch('map_artifact_path')).to eq('tmp/rails_tia/node-map.json.gz')
+
+    old = { 'ci' => { 'gitlab' => { 'map_artifact_glob' => 'tmp/rails_tia/fragments' } } }
+    expect { described_class.new(old) }.to raise_error(RailsTia::Error, /renamed to ci.gitlab.map_artifact_path/)
+  end
+
+  it 'keeps the GitLab artifact path inside the artifacts' do
+    path = ->(value) { described_class.new({ 'ci' => { 'gitlab' => { 'map_artifact_path' => value } } }).gitlab_options['map_artifact_path'] }
+
+    expect(path.call('./tmp/rails_tia/node-map.json.gz')).to eq('tmp/rails_tia/node-map.json.gz')
+    expect(path.call('tmp/rails_tia/fragments/')).to eq('tmp/rails_tia/fragments/')
+    expect(path.call('tmp/**/*.json.gz')).to eq('tmp/**/*.json.gz')
+    expect(path.call(nil)).to be_nil
+    ['/tmp/map.json', '../map.json', 'tmp/../map.json', 'tmp//map.json', 'tmp/./map.json', '.', './', 3].each do |value|
+      expect { path.call(value) }.to raise_error(RailsTia::Error, /map_artifact_path must be a relative path/)
+    end
+  end
+
+  it 'reports the former GitLab key from the CLI without a backtrace' do
+    Dir.mktmpdir do |root|
+      File.write(File.join(root, '.rails_tia.yml'), "ci:\n  gitlab:\n    map_artifact_glob: tmp/rails_tia/fragments\n")
+      require 'rails_tia/cli'
+      expect { expect(RailsTia::Cli.start(['doctor', '--root', root])).to eq(1) }
+        .to output(/\[rails_tia\] ci.gitlab.map_artifact_glob was renamed/).to_stderr
+    end
+  end
 end

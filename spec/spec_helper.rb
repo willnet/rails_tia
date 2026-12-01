@@ -29,6 +29,14 @@ module SpecSupport
       yield root
     end
   end
+
+  # Stub RailsTia::Http#download, which streams the response body to the destination path.
+  def allow_download(http, path, body = nil)
+    allow(http).to receive(:download).with(path, anything) do |_, destination|
+      File.binwrite(destination, body.respond_to?(:call) ? body.call : body)
+      destination
+    end
+  end
 end
 
 RSpec.configure { |config| config.include SpecSupport }
