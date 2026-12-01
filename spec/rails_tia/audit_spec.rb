@@ -4,7 +4,7 @@ RSpec.describe RailsTia::Audit do
     instance_double(RailsTia::JunitReport, failed_files: Set.new(failed), validation_errors: [])
   end
 
-  it '失敗specがすべて予測に含まれていれば取りこぼしなし' do
+  it 'reports no missed failures when the prediction includes every failing spec' do
     result = described_class.new(
       junit_report: report(%w(spec/models/user_spec.rb)),
       predicted_specs: %w(spec/models/user_spec.rb spec/jobs/import_job_spec.rb),
@@ -15,7 +15,7 @@ RSpec.describe RailsTia::Audit do
     expect(result.summary).to match(/No missed failures/)
   end
 
-  it '予測に含まれていない失敗specを取りこぼしとして報告する' do
+  it 'reports failing specs omitted from the prediction' do
     result = described_class.new(
       junit_report: report(%w(spec/models/user_spec.rb spec/requests/users_request_spec.rb)),
       predicted_specs: %w(spec/models/user_spec.rb),
@@ -26,13 +26,13 @@ RSpec.describe RailsTia::Audit do
     expect(result.summary).to include 'spec/requests/users_request_spec.rb'
   end
 
-  it '失敗が1件も無ければ取りこぼしなし' do
+  it 'reports no missed failures when all specs pass' do
     result = described_class.new(junit_report: report([]), predicted_specs: []).call
 
     expect(result).to be_ok
   end
 
-  it '入力の誤りがあれば検証できないものとして扱う' do
+  it 'reports that the audit cannot be validated when the input is invalid' do
     result = described_class.new(
       junit_report: report([]), predicted_specs: [], input_errors: ['Selection report has no prediction'],
     ).call

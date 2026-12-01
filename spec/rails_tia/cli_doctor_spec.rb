@@ -20,7 +20,7 @@ RSpec.describe 'doctor' do
     $stdout = original
   end
 
-  it '全項目が正常なら0で終了する' do
+  it 'exits with status zero when all checks pass' do
     RailsTia::Map.new(generated_at: Time.now).add('spec/a_spec.rb', ['lib/a.rb']).dump(@config.map_path)
 
     status, output = doctor
@@ -28,7 +28,7 @@ RSpec.describe 'doctor' do
     expect(output).to include('RailsTia::Ci::Git (MR: true)')
   end
 
-  it '壊れたマップをNGとして報告し、他の項目の確認を続ける' do
+  it 'reports a corrupt map and continues with the remaining checks' do
     FileUtils.mkdir_p(File.dirname(@config.map_path))
     File.write(@config.map_path, 'broken JSON')
 

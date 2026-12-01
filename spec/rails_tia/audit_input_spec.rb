@@ -1,18 +1,18 @@
 require 'rails_tia/cli'
 
-RSpec.describe '監査のJUnit入力検証' do
+RSpec.describe 'JUnit input validation for audits' do
   cases = {
-    'ディレクトリ不在' => nil,
-    'XMLゼロ件' => {},
-    '破損XMLと正常XMLの混在' => { 'ok.xml' => '<testsuite/>', 'broken.xml' => '<testsuite>' },
-    '失敗のfile属性がない' => { 'a.xml' => '<testsuite><testcase><failure/></testcase></testsuite>' },
-    'errorのfile属性が空' => { 'a.xml' => '<testsuite><testcase file=" "><error/></testcase></testsuite>' },
-    '空ファイル' => { 'a.xml' => '' },
-    'JUnit以外のXML' => { 'a.xml' => '<unrelated/>' },
+    'a missing directory' => nil,
+    'a directory with no XML files' => {},
+    'a mix of valid and malformed XML files' => { 'ok.xml' => '<testsuite/>', 'broken.xml' => '<testsuite>' },
+    'a failing test case with no file attribute' => { 'a.xml' => '<testsuite><testcase><failure/></testcase></testsuite>' },
+    'a test case with an error and a blank file attribute' => { 'a.xml' => '<testsuite><testcase file=" "><error/></testcase></testsuite>' },
+    'an empty file' => { 'a.xml' => '' },
+    'a non-JUnit XML file' => { 'a.xml' => '<unrelated/>' },
   }
 
   cases.each do |name, files|
-    it "#{name}を監査成功としない" do
+    it "rejects #{name}" do
       Dir.mktmpdir do |root|
         dir = File.join(root, 'junit')
         FileUtils.mkdir_p(dir) if files
@@ -34,7 +34,7 @@ RSpec.describe '監査のJUnit入力検証' do
 
   ['<testsuite/>', '<testsuites><testsuite/></testsuites>',
    '<testsuite><testcase file="spec/a_spec.rb"/></testsuite>'].each do |xml|
-    it "正常な空suiteまたは失敗ゼロ件は成功する: #{xml}" do
+    it "accepts a valid suite with no failures (#{xml})" do
       Dir.mktmpdir do |root|
         File.write(File.join(root, 'a.xml'), xml)
         report = RailsTia::JunitReport.load_dir(root)
@@ -50,7 +50,7 @@ RSpec.describe '監査のJUnit入力検証' do
     end
   end
 
-  it '正常なJUnitの取りこぼしはCLIで引き続き検出する' do
+  it 'reports missed failures from valid JUnit input through the CLI' do
     Dir.mktmpdir do |root|
       File.write(File.join(root, 'a.xml'), '<testsuite><testcase file="./spec/a_spec.rb"><failure/></testcase></testsuite>')
       predicted = File.join(root, 'predicted.txt')
@@ -60,7 +60,7 @@ RSpec.describe '監査のJUnit入力検証' do
     end
   end
 
-  it '読み取りに失敗したファイルを記録し、正常なファイルの集計を維持する' do
+  it 'records unreadable files and retains results from valid files' do
     Dir.mktmpdir do |root|
       ok = File.join(root, 'ok.xml')
       File.write(ok, '<testsuite><testcase file="spec/a_spec.rb" time="2"><failure/></testcase></testsuite>')

@@ -1,7 +1,7 @@
 require 'open3'
 require 'rbconfig'
 
-RSpec.describe 'specロード後のRails依存補完' do
+RSpec.describe 'Rails dependency tracking when specs load Rails' do
   def run_project(enabled, active_record: true, preload: false, describe_model: false)
     Dir.mktmpdir do |root|
       FileUtils.mkdir_p(File.join(root, 'app/models'))
@@ -32,7 +32,7 @@ RSpec.describe 'specロード後のRails依存補完' do
   end
 
   ['auto', true, false].each do |enabled|
-    it "specがRailsをrequireする構成でrails.enabled=#{enabled}を尊重する" do
+    it "respects rails.enabled=#{enabled} when the spec requires Rails" do
       run_project(enabled) do |map|
         expected = enabled == false ? [] : ['spec/a_spec.rb']
         expect(map.specs_for('app/models/user.rb').to_a).to eq(expected)
@@ -40,13 +40,13 @@ RSpec.describe 'specロード後のRails依存補完' do
     end
   end
 
-  it 'ActiveRecord補完を無効化するとモデルを補完しない' do
+  it 'omits model dependencies when ActiveRecord tracking is disabled' do
     run_project('auto', active_record: false) do |map|
       expect(map.specs_for('app/models/user.rb')).to be_empty
     end
   end
 
-  it 'Railsが先にロード済みでも補完する' do
+  it 'records model dependencies when Rails is already loaded' do
     run_project('auto', preload: true) do |map|
       expect(map.specs_for('app/models/user.rb')).to contain_exactly('spec/a_spec.rb')
     end
@@ -61,7 +61,7 @@ RSpec.describe 'specロード後のRails依存補完' do
     end
   end
 
-  it 'Formatter生成時は購読せず、startが繰り返されても一度だけ購読する' do
+  it 'defers subscription until start and subscribes only once across repeated calls' do
     require 'rails_tia/formatter'
     support = instance_double(RailsTia::RailsSupport, flush: [])
     config = RailsTia::Configuration.new({ 'rails' => { 'enabled' => true, 'action_view' => false } })

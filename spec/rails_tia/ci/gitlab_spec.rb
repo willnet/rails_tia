@@ -18,7 +18,7 @@ RSpec.describe RailsTia::Ci::Gitlab do
   end
 
   describe '#merge_request?' do
-    it 'MRのパイプラインのときだけ真になる' do
+    it 'returns true only for merge request pipelines' do
       with_env('CI_PIPELINE_SOURCE' => 'merge_request_event') { expect(adapter).to be_merge_request }
       with_env('CI_PIPELINE_SOURCE' => 'push') { expect(adapter).not_to be_merge_request }
       with_env('CI_PIPELINE_SOURCE' => nil) { expect(adapter).not_to be_merge_request }
@@ -26,13 +26,13 @@ RSpec.describe RailsTia::Ci::Gitlab do
   end
 
   describe '#labels' do
-    it 'GitLabが渡すカンマ区切りのラベルを読む（API呼び出しを避けるため）' do
+    it 'reads comma-separated labels supplied by GitLab without an API call' do
       with_env('CI_MERGE_REQUEST_LABELS' => 'bug, pipeline:run-all-rspec ,') do
         expect(adapter.labels).to eq %w(bug pipeline:run-all-rspec)
       end
     end
 
-    it 'ラベルが無ければ空' do
+    it 'returns an empty list when no labels are set' do
       with_env('CI_MERGE_REQUEST_LABELS' => nil) { expect(adapter.labels).to eq [] }
     end
   end
@@ -47,7 +47,7 @@ RSpec.describe RailsTia::Ci::Gitlab do
       ]
     end
 
-    it 'MRのdiffをAPIから取る（浅いクローンではgit diffが使えないため）' do
+    it 'fetches the merge request diff through the API to support shallow clones' do
       with_env('CI_PROJECT_ID' => '42', 'CI_MERGE_REQUEST_IID' => '7') do
         expect(http).to receive(:get_json)
           .with(a_string_including('/projects/42/merge_requests/7/diffs'))
@@ -63,7 +63,7 @@ RSpec.describe RailsTia::Ci::Gitlab do
       end
     end
 
-    it 'リネームでは旧パスの依存も実行対象に含める' do
+    it 'includes dependencies of the old path when a file is renamed' do
       with_env('CI_PROJECT_ID' => '42', 'CI_MERGE_REQUEST_IID' => '7') do
         allow(http).to receive(:get_json).and_return([diffs[2]])
 
@@ -71,7 +71,7 @@ RSpec.describe RailsTia::Ci::Gitlab do
       end
     end
 
-    it 'MRのiidが無ければAPIを叩かない' do
+    it 'skips the API request when the merge request IID is missing' do
       with_env('CI_MERGE_REQUEST_IID' => nil) do
         expect(http).not_to receive(:get_json)
         expect(adapter.changed_files).to eq []
@@ -79,7 +79,7 @@ RSpec.describe RailsTia::Ci::Gitlab do
     end
   end
 
-  describe 'マップ断片の取得' do
+  describe 'fetching map fragments' do
     let(:pipeline) { { 'id' => 100, 'created_at' => '2026-09-08T00:00:00Z' } }
 
     before do
@@ -91,7 +91,7 @@ RSpec.describe RailsTia::Ci::Gitlab do
       )
     end
 
-    it '対象ジョブのartifactアーカイブに含まれる断片を取得する' do
+    it 'fetches fragments from the matching job artifact archive' do
       with_env('CI_PROJECT_ID' => '42') do
         allow(http).to receive(:get_json)
           .with(a_string_including('/pipelines?ref=master')).and_return([pipeline])
@@ -126,7 +126,7 @@ RSpec.describe RailsTia::Ci::Gitlab do
       end
     end
 
-    it 'map_refをクエリ文字列としてエンコードする' do
+    it 'encodes map_ref as a query parameter' do
       allow(config).to receive(:gitlab_options).and_return(
         config.gitlab_options.merge('map_ref' => 'release/1.0+hotfix#2'),
       )
@@ -140,7 +140,7 @@ RSpec.describe RailsTia::Ci::Gitlab do
       end
     end
 
-    it 'マップ生成パイプラインが無ければ空を返す（予測側で全実行に倒れる）' do
+    it 'returns an empty list when no map pipeline exists so selection falls back to a full run' do
       with_env('CI_PROJECT_ID' => '42') do
         allow(http).to receive(:get_json).with(a_string_including('/pipelines?')).and_return([])
 

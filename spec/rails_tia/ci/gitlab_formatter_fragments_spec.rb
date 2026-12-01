@@ -2,14 +2,14 @@ require 'open3'
 require 'rbconfig'
 require 'zip'
 
-RSpec.describe 'Formatterの断片をGitLabから取得する' do
+RSpec.describe 'Fetching formatter fragments from GitLab' do
   cases = [
     ['3', '', nil], ['3', '2', nil], [nil, nil, nil], [nil, '2', nil],
     ['3', '', 'custom/output.json.gz'],
   ]
 
   cases.each do |node, process, custom_path|
-    it "生成→artifact取得→マージが成功する（node=#{node.inspect}, process=#{process.inspect}, custom=#{custom_path.inspect}）" do
+    it "generates, fetches, and merges a fragment (node=#{node.inspect}, process=#{process.inspect}, custom=#{custom_path.inspect})" do
       Dir.mktmpdir do |root|
         FileUtils.mkdir_p(File.join(root, 'lib'))
         FileUtils.mkdir_p(File.join(root, 'spec'))
@@ -54,7 +54,7 @@ RSpec.describe 'Formatterの断片をGitLabから取得する' do
   end
   ['tmp/rails_tia/fragments', 'tmp/rails_tia/fragments/**/*',
    'tmp/rails_tia/fragments/{map-3.json.gz,map-4.json}'].each do |pattern|
-    it "#{pattern}からJSON断片だけを取得してマージする" do
+    it "fetches and merges only JSON fragments matching #{pattern}" do
       Dir.mktmpdir do |root|
         fragment = RailsTia::Map.new.add('spec/a_spec.rb', ['lib/a.rb']).to_h
         archive = Zip::OutputStream.write_buffer do |zip|

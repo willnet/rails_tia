@@ -23,7 +23,7 @@ RSpec.describe RailsTia::Http do
     Net::HTTPFound.new('1.1', '302', 'Found').tap { |response| response['location'] = location }
   end
 
-  it 'CDNへのリダイレクトを辿り、別オリジンにはトークンを送らない' do
+  it 'follows a CDN redirect without forwarding the token to another origin' do
     requests = stub_responses(
       'https://gitlab.example.test/api/v4/jobs/1/artifacts' => -> { redirect('https://cdn.example.test/a.zip?sig=x') },
       'https://cdn.example.test/a.zip?sig=x' => -> { ok('zip') },
@@ -36,7 +36,7 @@ RSpec.describe RailsTia::Http do
     ]
   end
 
-  it '同一オリジンへの相対リダイレクトではトークンを維持する' do
+  it 'retains the token on a relative redirect to the same origin' do
     requests = stub_responses(
       'https://gitlab.example.test/api/v4/old' => -> { redirect('/api/v4/new') },
       'https://gitlab.example.test/api/v4/new' => -> { ok('body') },
@@ -46,7 +46,7 @@ RSpec.describe RailsTia::Http do
     expect(requests.map { |request| request[:token] }).to eq %w(secret secret)
   end
 
-  it 'リダイレクト先の失敗は署名付きURLを含めず要求元URLで報告する' do
+  it 'reports redirect failures with the original request URL and omits the signed URL' do
     stub_responses(
       'https://gitlab.example.test/api/v4/jobs/1/artifacts' => -> { redirect('https://cdn.example.test/a.zip?sig=x') },
       'https://cdn.example.test/a.zip?sig=x' => -> { Net::HTTPForbidden.new('1.1', '403', 'Forbidden') },
@@ -58,27 +58,27 @@ RSpec.describe RailsTia::Http do
     }
   end
 
-  it 'リダイレクトの上限を超えたら失敗する' do
+  it 'fails when redirects exceed the limit' do
     stub_responses('https://gitlab.example.test/api/v4/loop' => -> { redirect('/api/v4/loop') })
 
     expect { http.get('/loop') }.to raise_error(described_class::Error, /more than 5 redirects/)
   end
 
-  it '410 Goneを識別できるエラーにする' do
+  it 'raises a distinct error for 410 Gone' do
     stub_responses('https://gitlab.example.test/api/v4/artifact' => -> { Net::HTTPGone.new('1.1', '410', 'Gone') })
 
     expect { http.get('/artifact') }.to raise_error(described_class::Gone, /410 Gone/)
   end
 
   ['', 'ftp://cdn.example.test/a.zip', 'http://[invalid'].each do |location|
-    it "不正なLocation #{location.inspect} は失敗として扱う" do
+    it "rejects an invalid Location header (#{location.inspect})" do
       stub_responses('https://gitlab.example.test/api/v4/jobs/1/artifacts' => -> { redirect(location) })
 
       expect { http.get('/jobs/1/artifacts') }.to raise_error(described_class::Error, %r{/jobs/1/artifacts})
     end
   end
 
-  it '通信エラーをErrorに包む' do
+  it 'wraps network errors in Error' do
     allow(Net::HTTP).to receive(:start).and_raise(Errno::ECONNRESET)
 
     expect { http.get('/projects') }.to raise_error(described_class::Error, /ECONNRESET/)
