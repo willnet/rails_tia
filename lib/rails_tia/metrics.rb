@@ -19,7 +19,7 @@ module RailsTia
         'full_run' => @result.full_run?,
         'reason' => @result.reason,
         'changed_file_count' => @result.sources.size,
-        'predicted_spec_count' => @result.specs.size,
+        'selected_spec_count' => @result.specs.size,
         'total_spec_count' => all_specs.size,
         'spec_ratio' => ratio(@result.specs.size, all_specs.size),
       }
@@ -38,7 +38,7 @@ module RailsTia
       else
         format(
           '[rails_tia] Selected specs: %d / %d (%.1f%%)%s',
-          data['predicted_spec_count'],
+          data['selected_spec_count'],
           data['total_spec_count'],
           (data['spec_ratio'] || 0) * 100,
           data['time_ratio'] ? format(' / Estimated runtime %.1f%%', data['time_ratio'] * 100) : '',
