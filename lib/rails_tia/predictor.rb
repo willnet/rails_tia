@@ -23,7 +23,6 @@ module RailsTia
     def initialize(config:, map:)
       @config = config
       @map = map
-      @static_mapping = StaticMapping.new(config.static_mapping_rules, root: config.root)
       @fallback = Fallback.new(config: config, map: map)
     end
 
@@ -54,6 +53,7 @@ module RailsTia
     end
 
     def predict(context, trace)
+      @static_mapping ||= StaticMapping.new(@config.static_mapping_rules, root: @config.root)
       specs = Set.new
       glob_cache = {}
       static_by_source = {} if trace

@@ -203,19 +203,17 @@ RSpec.describe RailsTia::Predictor do
     it '予測の計算に失敗しても全実行を続け、エラーを記録する' do
       with_project(PROJECT_FILES) do |root|
         map = fresh_map.add('spec/models/user_spec.rb', %w(app/models/user.rb))
-        predictor = build(root, map)
-        allow_any_instance_of(RailsTia::StaticMapping).to receive(:candidates_for)
-          .and_raise(RailsTia::StaticMapping::InvalidGlob, 'bad glob')
+        predictor = build(root, map, 'static_mapping' => [{ 'source' => '(', 'test' => 'spec/models/user_spec.rb' }])
 
         result = nil
-        expect { result = predictor.call(context(%w(Gemfile.lock))) }
+        expect { result = predictor.call(context(%w(app/models/user.rb), force_full_run: true)) }
           .to output(/Cannot compute the prediction for a full run/).to_stderr
         expect(result).to be_full_run
         expect(result.specs).to match_array PROJECT_FILES
         expect(result.prediction).to be_nil
-        expect(result.prediction_error).to eq 'RailsTia::StaticMapping::InvalidGlob: bad glob'
+        expect(result.prediction_error).to start_with('RegexpError:')
 
-        expect { predictor.call(context(%w(app/models/user.rb))) }.to raise_error(RailsTia::StaticMapping::InvalidGlob)
+        expect { predictor.call(context(%w(app/models/user.rb))) }.to raise_error(RegexpError)
       end
     end
 
