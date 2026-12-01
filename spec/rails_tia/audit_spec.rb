@@ -31,4 +31,13 @@ RSpec.describe RailsTia::Audit do
 
     expect(result).to be_ok
   end
+
+  it '入力の誤りがあれば検証できないものとして扱う' do
+    result = described_class.new(
+      junit_report: report([]), predicted_specs: [], input_errors: ['Selection report has no prediction'],
+    ).call
+
+    expect(result).not_to be_ok
+    expect(result.summary).to include('Cannot validate audit', 'Selection report has no prediction')
+  end
 end

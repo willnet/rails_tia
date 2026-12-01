@@ -40,6 +40,10 @@ Any matching rule makes `select` print `full_run_token`.
 | `full_run.labels` | `[]` | Any listed string exactly matches a merge or pull request label. |
 | `full_run.commit_message_tokens` | `[]` | The commit message contains any listed string, for example `'[run all tests]'`. |
 
+Set the environment variable `RAILS_TIA_FORCE_FULL_RUN` to `1` or `true` to force a full run without changing the configuration. `0`, `false`, and an empty value disable it, and other values make `select` fail.
+
+`select` checks the conditions in this order and reports the first match as `reason_code`: `not_merge_request`, `missing_map`, `stale_map`, `label`, `commit_message`, `changed_file_limit`, `path`, and `forced`. A forced run therefore reports `forced` only when no rule applies. For a full run with any other reason, the selection report still records the map's prediction for auditing, as it does for a selection. The prediction is `null` for the first three reasons and when computing it fails.
+
 ## Static mappings
 
 `static_mapping` is a list of rules (default `[]`) for dependencies that coverage can miss, including new files. Each rule needs a `source` and at least one of `test` and `test_glob`. All three keys accept a string or a list of strings.

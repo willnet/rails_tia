@@ -6,11 +6,13 @@ module RailsTia
     :labels,
     :commit_message,
     :merge_request,
+    :force_full_run,
     keyword_init: true,
   ) do
     def merge_request? = !!merge_request
+    def force_full_run? = !!force_full_run
 
-    def initialize(changed_files: [], labels: [], commit_message: nil, merge_request: false)
+    def initialize(changed_files: [], labels: [], commit_message: nil, merge_request: false, force_full_run: false)
       super
     end
   end

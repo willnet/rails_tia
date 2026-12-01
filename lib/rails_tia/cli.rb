@@ -25,6 +25,7 @@ module RailsTia
         --root PATH           Project root (default: current directory)
 
       Set RAILS_TIA_REPORT_DIR to write JSON reports for CI storage.
+      Set RAILS_TIA_FORCE_FULL_RUN=1 to make select run the full suite.
     TEXT
 
     def self.start(argv)
@@ -52,7 +53,7 @@ module RailsTia
       end
     rescue Ci::Gitlab::AuthenticationError, Ci::GithubActions::Error, Http::Error, Ci::Git::CommandError,
            Ci::UnknownAdapterError, Ci::Base::UnsupportedError, Map::FormatError, RunReport::Error,
-           StaticMapping::InvalidGlob, Errno::ENOENT => e
+           StaticMapping::InvalidGlob, Fallback::InvalidForceValue, Errno::ENOENT => e
       warn "[rails_tia] #{e.message}"
       1
     end
@@ -103,22 +104,28 @@ module RailsTia
         end
       end
 
+      # Validate the override before fetching the diff so a bad value fails without API calls.
+      forced = Fallback.forced_by_env?
+      context = select_context
+      context.force_full_run = forced
       report = RunReport.for('select', config)
       map_id = nil
       map = load_map { |json| map_id = Digest::SHA256.hexdigest(json) if report }
-      result = Predictor.new(config: config, map: map).call(select_context, trace: !!report)
+      result = Predictor.new(config: config, map: map).call(context, trace: !!report)
 
       metrics = Metrics.new(config: config, result: result, junit_report: junit_report(@options[:junit_dir]))
       data = metrics.to_h
+      prediction = metrics.prediction
       metrics.write(@options[:metrics] || config.metrics_path, data: data)
       report&.write do
         data.merge(
           'map_id' => map_id, 'changed_files' => result.sources, 'selected_specs' => result.specs,
-          'reason_code' => result.reason_code, 'matches' => result.matches,
+          'reason_code' => result.reason_code, 'forced' => result.forced?, 'matches' => result.matches,
+          'prediction' => prediction, 'prediction_error' => result.prediction_error,
         )
       end
       puts(result.full_run? ? config.full_run_token : result.specs)
-      warn metrics.summary(data)
+      warn metrics.summary(data, prediction: result.full_run? ? prediction : nil)
       0
     end
 
@@ -189,6 +196,10 @@ module RailsTia
         parser.on('--junit DIR', 'JUnit XML directory from a full-suite run') { |v| @options[:junit] = v }
         parser.on('--predicted PATH', 'Predicted spec list (one path per line)') { |v| @options[:predicted] = v }
         parser.on('--selection-report PATH', 'Use the JSON report from select as the prediction') { |v| @options[:selection_report] = v }
+        parser.on('--against TARGET', %w[selection prediction],
+                  'Compare with the selection report\'s selected specs (selection, default) or prediction') do |v|
+          @options[:against] = v
+        end
         parser.on('--expect-junit FILE', 'Expected XML path relative to --junit (repeat per shard)') do |v|
           (@options[:expected_junit] ||= []) << v
         end
@@ -198,14 +209,32 @@ module RailsTia
         warn '[rails_tia] Required options: --junit and exactly one of --predicted or --selection-report'
         return 1
       end
+      against = @options.fetch(:against, 'selection')
+      if against == 'prediction' && @options[:selection_report].nil?
+        warn '[rails_tia] --against prediction requires --selection-report'
+        return 1
+      end
 
       if @options[:selection_report]
         selection = RunReport.load_selection(@options[:selection_report])
         if selection['commit_sha'] && RailsTia.commit_sha && selection['commit_sha'] != RailsTia.commit_sha
           raise RunReport::Error, 'Selection report is from a different commit'
         end
-        predicted = selection.fetch('selected_specs')
-        full_run = selection.fetch('full_run')
+        input_errors = []
+        if against == 'prediction'
+          prediction = selection['prediction']
+          full_run = false
+          if prediction
+            predicted = prediction.fetch('specs')
+          else
+            predicted = []
+            cause = selection['prediction_error'] ? ", error: #{selection['prediction_error']}" : ''
+            input_errors << "Selection report has no prediction (reason_code: #{selection['reason_code'] || 'unknown'}#{cause})"
+          end
+        else
+          predicted = selection.fetch('selected_specs')
+          full_run = selection.fetch('full_run')
+        end
       else
         predicted = File.readlines(@options[:predicted], chomp: true).reject(&:empty?)
         full_run = predicted == [config.full_run_token]
@@ -213,13 +242,14 @@ module RailsTia
 
       expected = @options.fetch(:expected_junit, [])
       junit = JunitReport.load_dir(@options[:junit], expected_files: expected)
-      result = Audit.new(junit_report: junit, predicted_specs: predicted, full_run: full_run).call
+      result = Audit.new(junit_report: junit, predicted_specs: predicted, full_run: full_run,
+                         input_errors: input_errors || []).call
       report = RunReport.for('audit', config)
       report&.write do
         valid = result.validation_errors.empty?
         {
           prediction_id: selection&.fetch('report_id'), map_id: selection&.fetch('map_id', nil),
-          full_run: full_run, valid: valid, failed_specs: result.failed_specs.sort,
+          against: against, full_run: full_run, valid: valid, failed_specs: result.failed_specs.sort,
           missed_specs: valid ? result.missed_specs.sort : nil, validation_errors: result.validation_errors,
           junit_file_count: junit.parsed_file_count, expected_junit_files: expected,
           missing_junit_files: junit.missing_files, junit_complete: junit.complete?,

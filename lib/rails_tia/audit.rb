@@ -23,10 +23,11 @@ module RailsTia
       end
     end
 
-    def initialize(junit_report:, predicted_specs:, full_run: false)
+    def initialize(junit_report:, predicted_specs:, full_run: false, input_errors: [])
       @junit_report = junit_report
       @predicted_specs = Set.new(predicted_specs)
       @full_run = full_run
+      @input_errors = input_errors
     end
 
     def call
@@ -35,7 +36,7 @@ module RailsTia
         failed_specs: failed,
         predicted_specs: @predicted_specs,
         missed_specs: @full_run ? Set.new : failed - @predicted_specs,
-        validation_errors: @junit_report.validation_errors,
+        validation_errors: @input_errors + @junit_report.validation_errors,
       )
     end
   end

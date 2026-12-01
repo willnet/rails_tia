@@ -127,6 +127,12 @@ Selection matches changed files by their project-relative paths. When generating
 
 Ruby coverage cannot associate a JavaScript module or stylesheet with the browser scenarios that exercise it. The preset therefore maps frontend changes to the conventional browser suites for the chosen runner (`spec/system/` and `spec/features/` for RSpec, `test/system/` for Minitest). A separate `test_glob` field keeps source captures in existing `test` templates literal, including filenames that contain glob metacharacters. Glob results are shared across changed paths within one prediction and refreshed for the next prediction.
 
+A full run still computes the prediction when the change comes from a merge request and the map is usable, and the selection report keeps it apart from the specs that run. Full-run rules match a large share of merge requests in some projects. In one GitLab project with 18 parallel nodes, applying them to three months of merges produced full runs for 39–46% of merge requests. Recording the prediction makes those runs, and a pre-adoption period of forced full runs, auditable on the same commit. It also shows whether a full-run path rule is still needed. The prediction is skipped outside merge requests and for a missing or stale map, since there is no diff to predict from or no trustworthy map. A failure while computing it is recorded and does not fail `select`, because every spec runs anyway. On the selective path, the same failure still propagates.
+
+`RAILS_TIA_FORCE_FULL_RUN` lets CI variables turn selection off. Fallback checks it last, so `reason_code` keeps the rule that would apply without the override and the report records the override separately as `forced`. During a forced period, the reason codes still measure how often each rule triggers. An unrecognized value fails instead of being ignored, so a typo cannot leave selection enabled.
+
+`metrics.json` and the selection report call the count of specs that run `selected_spec_count`, and the prediction's count is `prediction.spec_count`. The two differ only for a full run with a usable map.
+
 A successful prediction can select zero specs. Authentication failures and errors retrieving diffs or artifacts must propagate as errors. Treating them as an empty change list could let a job succeed while skipping required tests.
 
 ## Parallel maps and artifact integrity
@@ -145,7 +151,7 @@ GitLab and GitHub Actions can redirect artifact downloads to signed URLs. The HT
 
 ## Ongoing validation
 
-Selective runs cannot reveal failures in specs they omit. Use `audit` to compare predictions with JUnit results from full-suite runs on an ongoing basis. Before enabling selective execution, offline checks using historical lists of changed files can help estimate savings and evaluate missed failures.
+Selective runs cannot reveal failures in specs they omit. Use `audit` to compare predictions with JUnit results from full-suite runs on an ongoing basis. Auditing a full run against its recorded prediction turns each rule-triggered or forced full run into such a comparison without an extra pipeline. Before enabling selective execution, offline checks using historical lists of changed files can help estimate savings and evaluate missed failures.
 
 ## Regression tests with a Rails application
 

@@ -14,7 +14,6 @@ module RailsTia
     end
 
     def to_h
-      all_specs = @config.all_specs
       base = {
         'full_run' => @result.full_run?,
         'reason' => @result.reason,
@@ -23,7 +22,17 @@ module RailsTia
         'total_spec_count' => all_specs.size,
         'spec_ratio' => ratio(@result.specs.size, all_specs.size),
       }
-      base.merge(time_metrics(all_specs))
+      base.merge(time_metrics)
+    end
+
+    # Describe the map's selection without full-run rules, or nil when the map could not be used.
+    def prediction
+      specs = @result.prediction
+      return nil if specs.nil?
+
+      data = { 'specs' => specs, 'spec_count' => specs.size, 'spec_ratio' => ratio(specs.size, all_specs.size) }
+      data['time_ratio'] = time_ratio(specs) if timed?
+      data
     end
 
     def write(path = @config.metrics_path, data: to_h)
@@ -32,9 +41,13 @@ module RailsTia
       path
     end
 
-    def summary(data = to_h)
+    def summary(data = to_h, prediction: nil)
       if data['full_run']
-        "[rails_tia] Full run: #{data['reason']} (#{data['total_spec_count']} specs)"
+        line = "[rails_tia] Full run: #{data['reason']} (#{data['total_spec_count']} specs)"
+        return line if prediction.nil?
+
+        line + format("\n[rails_tia] Prediction without full-run rules: %d / %d (%.1f%%)",
+                      prediction['spec_count'], data['total_spec_count'], (prediction['spec_ratio'] || 0) * 100)
       else
         format(
           '[rails_tia] Selected specs: %d / %d (%.1f%%)%s',
@@ -48,17 +61,32 @@ module RailsTia
 
     private
 
-    def time_metrics(all_specs)
-      return {} if @junit_report.nil? || @junit_report.empty?
+    def all_specs
+      @all_specs ||= @config.all_specs
+    end
 
+    def timed?
+      !(@junit_report.nil? || @junit_report.empty?)
+    end
+
+    def seconds(specs)
       durations = @junit_report.durations
-      predicted = @result.specs.sum { |spec| durations[spec] }
-      total = all_specs.sum { |spec| durations[spec] }
+      specs.sum { |spec| durations[spec] }
+    end
 
+    def time_ratio(specs)
+      ratio(seconds(specs), seconds(all_specs))
+    end
+
+    def time_metrics
+      return {} unless timed?
+
+      selected = seconds(@result.specs)
+      total = seconds(all_specs)
       {
-        'estimated_seconds' => predicted.round(1),
+        'estimated_seconds' => selected.round(1),
         'total_estimated_seconds' => total.round(1),
-        'time_ratio' => ratio(predicted, total),
+        'time_ratio' => ratio(selected, total),
       }
     end
 

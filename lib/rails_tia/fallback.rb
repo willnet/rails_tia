@@ -6,6 +6,18 @@ module RailsTia
   # Return the reason as text for CI logs and metrics.
   class Fallback
     SAMPLE_SIZE = 5
+    FORCE_ENV = 'RAILS_TIA_FORCE_FULL_RUN'.freeze
+
+    class InvalidForceValue < StandardError; end
+
+    # Reject unrecognized values so a typo in a CI variable cannot silently leave selection enabled.
+    def self.forced_by_env?(env = ENV)
+      value = env[FORCE_ENV].to_s.strip.downcase
+      return false if ['', '0', 'false'].include?(value)
+      return true if %w(1 true).include?(value)
+
+      raise InvalidForceValue, "#{FORCE_ENV} must be 1, true, 0, or false: #{env[FORCE_ENV].inspect}"
+    end
 
     def initialize(config:, map:)
       @config = config
@@ -14,6 +26,7 @@ module RailsTia
 
     def reason(context) = decision(context)&.last
 
+    # Check forced runs last so reason_code keeps the rule that would apply without the override.
     def decision(context)
       not_merge_request(context) ||
         missing_map ||
@@ -21,7 +34,8 @@ module RailsTia
         matched_label(context) ||
         matched_commit_message(context) ||
         too_many_changes(context) ||
-        matched_full_run_path(context)
+        matched_full_run_path(context) ||
+        forced(context)
     end
 
     private
@@ -74,6 +88,12 @@ module RailsTia
       sample = hit.first(SAMPLE_SIZE).join(', ')
       suffix = hit.size > SAMPLE_SIZE ? " and #{hit.size - SAMPLE_SIZE} more" : ''
       ['path', "Full-run path changed: #{sample}#{suffix}"]
+    end
+
+    def forced(context)
+      return nil unless context.force_full_run?
+
+      ['forced', "Full run forced by #{FORCE_ENV}"]
     end
   end
 end
