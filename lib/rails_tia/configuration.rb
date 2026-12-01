@@ -73,8 +73,9 @@ module RailsTia
         if gitlab.key?('map_artifact_glob')
           raise Error, 'ci.gitlab.map_artifact_glob was renamed to ci.gitlab.map_artifact_path'
         end
-        # The merged hash is new when the file sets ci.gitlab, so DEFAULTS are not modified.
-        @data.dig('ci', 'gitlab')['map_artifact_path'] = artifact_path(gitlab['map_artifact_path'])
+        if gitlab.key?('map_artifact_path')
+          @data.dig('ci', 'gitlab')['map_artifact_path'] = artifact_path(gitlab['map_artifact_path'])
+        end
       end
       rails = raw['rails']
       if rails.is_a?(Hash) && rails.key?('form_allocations') && !rails.key?('object_allocations')

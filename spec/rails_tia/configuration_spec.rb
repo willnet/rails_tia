@@ -19,6 +19,14 @@ RSpec.describe RailsTia::Configuration do
     expect { described_class.new(old) }.to raise_error(RailsTia::Error, /renamed to ci.gitlab.map_artifact_path/)
   end
 
+  it 'keeps the default GitLab artifact directory when only the local fragment directory changes' do
+    config = described_class.new({
+      'ci' => { 'gitlab' => { 'map_job_name' => 'map' } },
+      'map' => { 'fragment_dir' => 'other/fragments' },
+    })
+    expect(config.gitlab_options.fetch('map_artifact_path')).to eq('tmp/rails_tia/fragments')
+  end
+
   it 'keeps the GitLab artifact path inside the artifacts' do
     path = ->(value) { described_class.new({ 'ci' => { 'gitlab' => { 'map_artifact_path' => value } } }).gitlab_options['map_artifact_path'] }
 
