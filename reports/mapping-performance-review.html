@@ -1,0 +1,256 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>rspec_tia — マッピング精度と性能のコードレビュー</title>
+<style>
+:root{color-scheme:light dark;--bg:#f6f7fa;--paper:#fff;--text:#202a3c;--muted:#526078;--line:#dce2ed;--accent:#2859b6;--soft:#edf3ff;--code:#f0f3f8;--warn:#8b3419}
+@media(prefers-color-scheme:dark){:root{--bg:#151a23;--paper:#1c2430;--text:#e1e8f2;--muted:#aebbd0;--line:#38465c;--accent:#96baff;--soft:#263852;--code:#121a26;--warn:#ffbd9d}}
+*{box-sizing:border-box}html{scroll-behavior:smooth;scroll-padding-top:24px}body{margin:0;background:var(--bg);color:var(--text);font:16px/1.85 system-ui,-apple-system,BlinkMacSystemFont,"Noto Sans JP",sans-serif}a{color:var(--accent);overflow-wrap:anywhere}a:focus-visible,summary:focus-visible{outline:3px solid var(--accent);outline-offset:4px}.layout{max-width:1440px;margin:auto;display:grid;grid-template-columns:270px minmax(0,1fr);gap:42px;padding:36px}aside{align-self:start;position:sticky;top:24px;max-height:calc(100vh - 48px);overflow:auto}nav ol{padding-left:24px}nav li{margin:10px 0}nav a{text-decoration:none}nav a:hover{text-decoration:underline}main{min-width:0;max-width:1000px}header,section{background:var(--paper);padding:32px 38px;border:1px solid var(--line);border-radius:12px;margin-bottom:24px}h1{font-size:clamp(26px,3vw,38px);line-height:1.45;margin:8px 0 20px;letter-spacing:-.02em}h2{font-size:24px;line-height:1.55;margin:8px 0 24px}h3{font-size:18px;margin:24px 0 8px}p{margin:12px 0}li{margin:7px 0}.eyebrow{color:var(--muted);font-size:13px;letter-spacing:.08em}.meta,.source{color:var(--muted);font-size:14px}.badge{display:inline-block;padding:2px 10px;border-radius:30px;background:var(--soft);font-size:13px;margin:0 6px 8px 0}.priority{color:var(--warn)}.lead{font-size:18px}.callout{border-left:4px solid var(--accent);padding:12px 20px;background:var(--soft);margin:20px 0}.callout p{margin:0}code{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:.9em;background:var(--code);padding:2px 5px;border-radius:4px;overflow-wrap:anywhere}pre{padding:18px;background:var(--code);border-radius:8px;overflow:auto;font-size:14px;line-height:1.7}pre code{padding:0;background:none;overflow-wrap:normal}table{border-collapse:collapse;width:100%;margin:18px 0;font-size:14px}th,td{text-align:left;padding:12px;border-bottom:1px solid var(--line);vertical-align:top}th{background:var(--soft)}.table-wrap{overflow:auto}.flow{display:flex;flex-wrap:wrap;gap:10px;align-items:stretch;margin:20px 0}.step{flex:1 1 180px;padding:15px;border:1px solid var(--line);border-radius:7px}.step b{display:block;margin-bottom:6px}.step small{color:var(--muted)}.arrow{align-self:center;color:var(--muted)}details{border-top:1px solid var(--line);margin-top:20px;padding-top:14px}summary{cursor:pointer;color:var(--accent);font-weight:600}.bars{display:grid;gap:14px;margin:18px 0}.bar-label{font-size:14px}.track{height:20px;background:var(--code);margin-top:4px}.bar{height:100%;background:var(--accent)}footer{color:var(--muted);padding:12px 0 40px;font-size:14px}
+@media(max-width:1000px){.layout{grid-template-columns:1fr;padding:20px;gap:20px}aside{position:static;max-height:none}nav ol{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 24px}header,section{padding:25px}}@media(max-width:560px){.layout{padding:12px}header,section{padding:22px 18px}nav ol{display:block}h2{font-size:21px}.arrow{display:none}}@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}@media print{aside{display:none}.layout{display:block;padding:0}body{background:white;color:black}header,section{border:none;padding:10px 0;break-inside:auto}h2,h3{break-after:avoid}pre,.callout,.flow,table{break-inside:avoid}details> *{display:block}a{color:inherit}.source a::after{content:" (" attr(href) ")";font-size:10px}}
+</style>
+</head>
+<body>
+<div class="layout">
+<aside><div class="eyebrow">RSPEC_TIA / CODE REVIEW</div><nav aria-label="目次"><ol>
+<li><a href="#overview">全体像と読み方</a></li>
+<li><a href="#baseline">生成SHAと実行対象のずれ</a></li>
+<li><a href="#ar">ARの継承・concern・STI</a></li>
+<li><a href="#gitlab">GitLab差分の固定と完全性</a></li>
+<li><a href="#symlink">Rubyソースのsymlink</a></li>
+<li><a href="#merge">断片mergeの整合性</a></li>
+<li><a href="#flush">Coverage取得回数</a></li>
+<li><a href="#scan">Coverage結果の行走査</a></li>
+<li><a href="#view">ActionViewのパス解決</a></li>
+<li><a href="#other-speed">取得・選択・保存の改善</a></li>
+<li><a href="#experiments">精度向上の実験候補</a></li>
+<li><a href="#roadmap">進め方と検証の基準</a></li>
+</ol></nav></aside>
+<main>
+<header id="overview">
+<div class="eyebrow">REVIEW NOTES · 2026-11-06</div>
+<h1>マッピングをより正確に、<br>収集処理をより速くするには</h1>
+<p class="lead">Coverageで収集した依存をRails通知とdescribed_classで補う現在の構成を前提に、選択漏れの原因と性能改善の候補を具体例で説明します。</p>
+<p>対象はレビュー時点のコード（HEAD <code>6964dc2</code>）で、ファイル名と行番号もその時点のものです。以下の改善案はまだ実装していません。</p>
+<div class="callout"><p>選択精度を評価する際は、必要なspecの選択漏れと無関係なspecの過剰選択を確認します。まず再現できた選択漏れを防ぎ、そのうえで過剰選択と実行時間を測る順序を勧めます。</p></div>
+<h3>現在の仕組み</h3>
+<div class="flow" aria-label="依存収集と予測の流れ"><div class="step"><b>1. 全specを実行</b>アプリのロード前にCoverageを開始。実行されたRubyファイルを記録し、Rails通知などで依存を補完。</div><span class="arrow" aria-hidden="true">→</span><div class="step"><b>2. 逆引きマップを保存</b><code>source → Set(spec)</code>。並列プロセスの断片を統合。</div><span class="arrow" aria-hidden="true">→</span><div class="step"><b>3. 変更から選択</b>逆引きと静的ルールで選んだspecに、変更されたspec自体も加える。条件に応じて全実行に切り替え。</div></div>
+<h3>根拠の区分</h3>
+<ul><li><strong>再現済み：</strong> 一時プロジェクトで現象を確認したもの。選択漏れの検証では、変更前の正常なマップで選んだspecを、変更後の全実行でassertionが失敗したspecと照合しています。</li><li><strong>仕様・コードからの指摘：</strong> 実装と公式仕様から導いた懸念。実サービス上での再現とは区別します。</li><li><strong>合成計測：</strong> 特定の負荷を作って測定した結果です。実アプリ全体の高速化率を示しません。</li><li><strong>実験候補：</strong> 効果や互換性を追加で検証してから採否を決める案です。</li></ul>
+<p class="meta">P1：必要なspecを省略する可能性があり、優先して対処したい項目。P2：条件が限られる精度問題・整合性問題。番号は実装順を強制するものではありません。</p>
+</header>
+
+<section id="baseline">
+<span class="badge priority">P1</span><span class="badge">再現済み</span>
+<h2>1. マップ生成後の依存関係のずれ</h2>
+<p class="source">関連：<a href="../lib/rspec_tia/predictor.rb">predictor.rb:23–31</a>、<a href="../lib/rspec_tia/fallback.rb">fallback.rb:39–43</a>、<a href="../lib/rspec_tia.rb">rspec_tia.rb / commit_sha</a></p>
+<h3>mainの更新による選択漏れ</h3>
+<p>現在はマップを生成してからの経過日数で鮮度を判定します。生成から数秒しか経っていなくても、その間にmainで依存関係が変われば、マップは実行対象と一致しなくなります。通常の逆引きには、MR差分に含まれないmain側の変更が反映されません。</p>
+<div class="flow"><div class="step"><b>M：マップを生成</b><code>consumer_spec → old.rb</code><br><small>この時点では正しいマップ。</small></div><span class="arrow" aria-hidden="true">→</span><div class="step"><b>B：mainを更新</b>同じspecの依存先を<code>new.rb</code>に変更。マップは更新しない。</div><span class="arrow" aria-hidden="true">→</span><div class="step"><b>H：BからMRを作成</b><code>new.rb</code>だけを変更し、specが失敗するようにする。MR差分はこのファイルだけ。</div></div>
+<pre><code>MRの変更一覧       = ["lib/new.rb"]
+マップのnew.rb依存  = なし
+マップの経過時間    = 数秒 → fresh
+予測結果           = []
+変更後の全実行      = consumer_specがassertion失敗</code></pre>
+<h3>新規specを追加する方法の限界</h3>
+<p><code>all_specs - map.specs</code>を追加すれば、マップに未収録の新しいspecは実行できます。上の例では既存specの中身が変わっており、そのファイル名はすでにマップにあるため、この差集合には含まれません。</p>
+<h3>改善の方向</h3>
+<p>マップを生成したSHAと実行対象ツリーの差分を、specの選択と全実行の判定に使います。上の例では、MからHまでの差分に含まれる<code>consumer_spec</code>を、変更されたspecとして実行できます。spec以外の呼び出し元が新しい依存先を使うようになった場合も考慮が必要です。</p>
+<p>生成SHAの記録方法、比較対象、SHAや履歴を取得できない場合の扱いをあわせて設計します。現在はCI環境変数がなければ、ローカルでマップを生成したときのSHAは通常記録されません。比較対象を決める際は、ローカルの未コミット変更をSHAだけでは表現できない点にも注意が必要です。</p>
+<details><summary>改善時に追加したい回帰テスト</summary><ul><li>main側で新規specが追加された場合。</li><li>main側で既存specの依存先が変わった場合。</li><li>main側でサービスなどの呼び出し元が変わった場合。</li><li>比較SHA不明・履歴不足を正常な変更0件に変換しないこと。</li></ul></details>
+</section>
+
+<section id="ar">
+<span class="badge priority">P1</span><span class="badge">実AR 7.2.4で再現済み</span>
+<h2>2. AR通知で記録できる宣言元ファイルの範囲</h2>
+<p class="source">関連：<a href="../lib/rspec_tia/rails_support.rb">rails_support.rb:37–41, 64–80</a>、<a href="../lib/rspec_tia/described_class_support.rb">described_class_support.rb</a></p>
+<h3>CoverageとAR通知が記録するファイル</h3>
+<p><code>validates</code>や<code>belongs_to</code>などの宣言はクラスのロード時に実行されます。suite開始時にそのカバレッジをクリアすると、その後の検証や関連の操作でRails内部のコードが動いても、宣言元ファイルの行が再び実行されるとは限りません。AR通知で依存を補いますが、現在記録するのは通知が示すクラス自体の定義ファイルだけです。</p>
+<h3>A. 継承元・concernの宣言</h3>
+<pre><code># parent.rb：suite開始前にロード
+class Parent &lt; ActiveRecord::Base
+  self.abstract_class = true
+  validates :name, presence: true
+end
+
+# child.rb
+class Child &lt; Parent
+  self.table_name = 'people'
+end
+
+# described_classがモデルにならないspec
+RSpec.describe 'child request behavior' do
+  it do
+    Child.count
+    expect(Child.new(name: nil)).not_to be_valid
+  end
+end</code></pre>
+<p>再現例のマップには<code>child.rb</code>が記録され、<code>parent.rb</code>は記録されませんでした。親のvalidationを無効にすると全実行は失敗しますが、親の定義ファイルを変更しても選択は0件です。concernに置かれた宣言にも同じ懸念があります。今回直接再現したのは親モデルの例です。</p>
+<p>改善案では、通知されたクラスを安全に解決し、そのクラスと祖先の定義ファイルを記録します。described_class補完と定義の解決処理を共通化すれば、autoloadを不用意に起動しないという制約を両方の処理に適用できます。共通祖先の追加による過剰選択は測定します。</p>
+<h3>B. STIでベースクラスへの問い合わせが返す具体型</h3>
+<pre><code># premium_person.rb：suite開始前にロード
+class PremiumPerson &lt; Person
+  validates :name, presence: true
+end
+
+row = Person.first       # 実際に返るのはPremiumPerson
+row.name = nil
+expect(row).not_to be_valid</code></pre>
+<p>このケースではSQL・instantiation通知のクラス名は<code>Person</code>で、<code>premium_person.rb</code>は記録されませんでした。このファイルのvalidationを変更した場合も、選択は0件で全実行は失敗しました。<strong>祖先を辿るだけでは子クラスにある宣言を記録できません。</strong></p>
+<div class="table-wrap"><table><thead><tr><th>改善候補</th><th>利点</th><th>制約</th></tr></thead><tbody><tr><td>ロード済みSTI子孫を補完</td><td>通知されたベースクラスから保守的に補える</td><td>実際には使わない子クラスも依存になり、選択が増える。補完のために未ロードのクラスを強制ロードしない設計が必要。</td></tr><tr><td>実際に生成された具体型を収集</td><td>使用した型へ絞りやすい</td><td>追加の計測箇所が必要。Railsの互換性と実行コストを検証する。</td></tr></tbody></table></div>
+<p>fixtureの文書ではSTIは未検証とされています。今回の再現例では、STIを使う場合に選択漏れが起きることを確認しました。</p>
+</section>
+
+<section id="gitlab">
+<span class="badge priority">P1</span><span class="badge">仕様・コードからの指摘</span>
+<h2>3. GitLab差分の対象コミットと完全性</h2>
+<p class="source">関連：<a href="../lib/rspec_tia/ci/gitlab.rb">ci/gitlab.rb:36–46, 101–112</a></p>
+<h3>A. パイプラインと最新MR差分のずれ</h3>
+<p>現在はMRの<code>/diffs</code>から差分をページ単位で取得しており、実行中のパイプラインの対象コミットには固定していません。APIで差分を取得できた場合も、対象コミットに対応しているか、必要なファイルがすべて含まれているかを確認する必要があります。</p>
+<ol><li>コミットH1で共有コードを変更し、パイプラインが待機する。</li><li>H2をpushして、その変更を取り消す。</li><li>H1のジョブが起動し、現在のMR差分を取得する。</li></ol>
+<p>H1を検査するジョブがH2の差分を使うと、H1で必要なspecが選ばれない可能性があります。ページ取得中にpushがあると、取得したページが同じ時点の差分でそろわない懸念もあります。</p>
+<p><code>CI_MERGE_REQUEST_DIFF_ID</code>を利用できるパイプラインでは、取得先をその変数が示すdiff versionに固定し、head SHAを対象コミットと照合する案があります。変数が使えない場合や、merged resultsなど実行コミットとMR headの関係が異なる場合の扱いも明示します。</p>
+<h3>B. 差分上限による省略</h3>
+<p>GitLabの差分APIには上限があり、一部を省いた結果が返る場合があります。現在の実装は、最後のページまで取得した時点で取得完了と判断します。</p>
+<p><code>max_changed_files: 300</code>で数えるのは取得したパスなので、既に省略されたファイルは件数に含まれません。また、上限にはファイル数以外に行数・サイズもあります。差分本文だけが省略され、パスは残る場合と、必要なファイル一覧自体を確認できない場合を区別する必要があります。</p>
+<p>改善案では、diff versionの状態・件数・SHAなどから差分の完全性を検証します。<code>overflow</code>や未確定状態を通常の空配列として扱わず、理由を残したうえで、全実行に切り替えるか、取得失敗として処理を止めるかを決めます。</p>
+<p class="meta">この2点は実GitLabの競合・上限超過を再現した結果ではありません。コードと下記の公式仕様から導いた懸念です。</p>
+<ul><li><a href="https://docs.gitlab.com/api/merge_requests/#list-merge-request-diffs">List merge request diffs：省略と上限制約</a></li><li><a href="https://docs.gitlab.com/api/merge_requests/#retrieve-a-merge-request-diff-version">diff version API：head SHA・状態</a></li><li><a href="https://docs.gitlab.com/ci/variables/predefined_variables/#predefined-variables-for-merge-request-pipelines">MRパイプラインの定義済み変数</a></li><li><a href="https://docs.gitlab.com/administration/instance_limits/#diff-limits">差分のファイル数・行数・サイズ上限</a></li></ul>
+</section>
+
+<section id="symlink">
+<span class="badge priority">P2</span><span class="badge">再現済み</span>
+<h2>4. Rubyソースのsymlinkとリンク先の記録</h2>
+<p class="source">関連：<a href="../lib/rspec_tia/formatter.rb">formatter.rb:131–139</a>、<a href="../lib/rspec_tia/described_class_support.rb">described_class_support.rb:44–46</a>、<a href="../lib/rspec_tia/rails_support.rb">rails_support.rb:75–80</a></p>
+<pre><code>lib/alias.rb ── symlink ──→ lib/target.rb
+        ↑ requireする             ↑ Git上で変更する
+
+Coverage / const_source_locationの記録 = lib/alias.rb
+変更ファイル一覧                       = lib/target.rb
+現在の逆引き                           = 一致しない</code></pre>
+<p>再現例では、リンク先のメソッドの戻り値を変更すると、全実行でassertionが失敗しましたが、リンク先の変更によって選ばれたspecは0件でした。</p>
+<h3>改善案と守る制約</h3>
+<p>ActionView補完は既にsymlinkのパスとリンク先のパスを記録しています。Ruby Coverage、AR、described_classにも同じ方針を適用できます。symlink自体とリンク先のどちらが変更されても検出できるよう、両方のパスを残します。</p>
+<p>文字列上のパスと解決後のパスがそれぞれプロジェクト内にあるかを確認します。プロジェクト外を指すリンク、root自体がsymlinkの場合、削除やリンク切れも共通処理で扱う必要があります。</p>
+<details><summary>回帰テストの観点</summary><ul><li>別名の変更と実体の変更が、それぞれ利用元specを選ぶ。</li><li>通常ファイルでは同じ依存が重複しない。</li><li>Coverage由来と各補完由来で同じパス規則になる。</li><li>外部リンクやリンク切れを安全に扱う。</li></ul></details>
+</section>
+
+<section id="merge">
+<span class="badge priority">P2</span><span class="badge">CLIで再現済み</span>
+<h2>5. 断片の統合時に確認する生成時刻とSHA</h2>
+<p class="source">関連：<a href="../lib/rspec_tia/map.rb">map.rb:84–92</a>、<a href="../lib/rspec_tia/cli.rb">cli.rb:120–122</a></p>
+<pre><code># 現在のメタデータ統合
+@generated_at = [@generated_at, other.generated_at].compact.min
+@commit_sha ||= other.commit_sha</code></pre>
+<p>最も古い時刻を残す方針は保守的ですが、<code>compact</code>で時刻が不明な断片を時刻の比較から外すため、その情報は統合結果に残りません。SHAは最初の値を採用するため、異なるコミットの混在を検出できません。</p>
+<div class="table-wrap"><table><thead><tr><th>入力</th><th>SHA</th><th>生成時刻</th></tr></thead><tbody><tr><td>断片A</td><td>commit-a</td><td>現在</td></tr><tr><td>断片B</td><td>commit-b</td><td>不明</td></tr><tr><td>現在の統合結果</td><td>commit-a</td><td>現在 → fresh</td></tr></tbody></table></div>
+<p>この組み合わせをCLIでmergeすると統合に成功し、結果がfreshとして扱われることを確認しました。GitLabから取得する際は各断片を検証しますが、ローカルでのmergeでは同じ検証を行いません。</p>
+<h3>改善案</h3>
+<ul><li>実データを持つ断片の時刻不明は、拒否するかstaleを引き継ぐ。</li><li>異なるSHAは、単一コミットの完全マップとして統合しない。</li><li>ローカル生成ではSHAなしをどう扱うか、生成側の記録方針と一緒に決める。</li><li>検証完了後に出力を置き換え、失敗時には既存の統合マップを維持する。</li></ul>
+<p>reduceの初期値である空のMapも時刻はnilです。「どちらかの時刻がnilならstale」とすると、すべてのmergeがstaleになります。初期値の空のMapと、生成時刻が不明な入力断片を区別する必要があります。</p>
+<p>SHAが一致していても、全workerの断片がそろっているとは限りません。将来的にはrun識別子や、断片がそろうべきworkerの一覧を持つmanifestも候補になりますが、今回は具体的な欠落検出方式まで検証していません。</p>
+</section>
+
+<section id="flush">
+<span class="badge">合成計測</span>
+<h2>6. トップレベルgroup数とCoverageの取得回数</h2>
+<p class="source">関連：<a href="../lib/rspec_tia/formatter.rb">formatter.rb:37–55, 97–101, 119–120</a></p>
+<p>マップへの記録はspecファイル単位ですが、通常のCoverage取得回数はトップレベルgroup数に応じて増えます。groupの終了時にflushしてcurrent_specをnilに戻し、次のgroupの開始時にnilからspecへ切り替えるときもflushします。</p>
+<pre><code>start                         → 1回（ロード中の結果をクリア）
+各トップレベルgroupの開始      → G回
+各トップレベルgroupの終了      → G回
+stop                          → 1回
+合計                          → 通常 2G + 2 回</code></pre>
+<p>合成fixtureでは、specファイルが1つでも、トップレベルgroupが100個あると取得は202回でした。収集コストにはexample数とgroup構成の両方が影響します。</p>
+<h3>Coverageの取得回数を減らす案</h3>
+<p>suite hookの前後を明示的に区切り、同じspecが連続する区間では取得をまとめる案があります。取得のタイミングが変わるため、通知の順序とhookの帰属を再確認する必要があります。</p>
+<div class="callout"><p>現在はcurrent_specがnilの区間で記録したsuite hookの依存を全specに関連付けます。終了時のflushを削る場合も、context hook・shared examples・suite hookの依存が従来どおりのspecに関連付くようにしたうえで、取得箇所を減らします。</p></div>
+<p>取得回数を半分近くに減らせても、テスト全体が同じ比率で速くなるわけではありません。減るのはCoverage取得と、それに付随する結果走査・依存追加の部分です。</p>
+</section>
+
+<section id="scan">
+<span class="badge">合成計測</span>
+<h2>7. Coverageの取得と行走査にかかる時間</h2>
+<p class="source">関連：<a href="../lib/rspec_tia/formatter.rb">formatter.rb:131–139</a></p>
+<pre><code>lines.any? { |hits| hits.to_i.positive? }</code></pre>
+<p>この判定では、ファイル内でその区間に1行でも実行されたかを調べます。clear後も結果にはロード済みファイルが含まれるため、その区間で実行されなかったファイルも、正の実行回数がないことを確認するまで全行を走査します。</p>
+<p>500ファイル×100行をロードし、各区間で1ファイルだけ実行するfixtureで、Coverageの取得とRuby側の行走査にかかる時間を別々に測りました。この計測では、行走査のほうが取得より長くかかりました。</p>
+<div class="table-wrap"><table><thead><tr><th>トップレベルgroup数</th><th>取得回数</th><th>Coverage取得累計</th><th>project_files累計</th></tr></thead><tbody><tr><td>1</td><td>4</td><td>0.002秒</td><td>0.013秒</td></tr><tr><td>10</td><td>22</td><td>0.015秒</td><td>0.087秒</td></tr><tr><td>100</td><td>202</td><td>0.113秒</td><td>0.855秒</td></tr></tbody></table></div>
+<div class="bars" role="img" aria-label="100groupの合成計測。Coverage取得0.113秒、project_files走査0.855秒。走査は取得の約7.6倍。"><div><div class="bar-label">Coverage取得：0.113秒</div><div class="track"><div class="bar" style="width:13.22%"></div></div></div><div><div class="bar-label">project_files走査：0.855秒</div><div class="track"><div class="bar" style="width:100%"></div></div></div></div>
+<h3>実装候補と逆効果になる条件</h3>
+<p><code>lines.compact.max.to_i.positive?</code>のようにC側で集計すると、実行された行がない配列の多いmicrobenchmarkでは、処理時間が大きく短縮しました。一方、先頭行でhitする配列ばかりなら、現在の<code>any?</code>は先頭で判定を終えられるため有利です。</p>
+<p>別の配列microbenchmarkで、すべての配列の先頭でhitする条件を測ると、現行の処理は約0.0012秒、compact.max案は約0.018秒でした。<code>compact</code>が一時配列を作るため、割当とGCも増えます。この結果だけで置き換えを決めるのは早計です。</p>
+<h3>置き換えを判断するための測定項目</h3>
+<ul><li>取得区間ごとのロード済みファイル数と実行されたファイル数。</li><li>行配列の長さと、最初にhitする位置の分布。</li><li>Coverageの取得、行走査、Mapへの追加にかかる時間。</li><li>処理時間に加えて、割当オブジェクト数・GC時間・最大メモリ。</li></ul>
+<p><code>oneshot_lines</code>は、clear後の再利用で後続specの依存を失うため、この最適化の代替には使いません。既存の<code>lines: true</code>とクリアによる計測を維持します。</p>
+</section>
+
+<section id="view">
+<span class="badge">合成計測</span>
+<h2>8. テンプレートのパス解決とキャッシュ</h2>
+<p class="source">関連：<a href="../lib/rspec_tia/action_view_support.rb">action_view_support.rb:29–31, 51–61</a></p>
+<p>通知ごとにidentifierを正規化し、<code>File.file?</code>と<code>File.realpath</code>を実行します。同じpartialを繰り返し描画したときや、通常の描画通知と<code>!render_template</code>通知の両方が届いたときも、通知のたびにパスを解決します。Setで依存の重複は除けますが、ファイルシステムへのアクセスはその前に発生します。</p>
+<div class="table-wrap"><table><thead><tr><th>同一identifierを10万回解決</th><th>測定時間</th></tr></thead><tbody><tr><td>現状の処理</td><td>約3.26秒</td></tr><tr><td>単純メモ化</td><td>約0.010秒</td></tr></tbody></table></div>
+<p>このmicrobenchmarkで測ったのはパス解決にかかる時間です。通知の配送、描画、DB処理を含むアプリ全体の高速化率は、この計測からは分かりません。</p>
+<h3>キャッシュの有効期間とファイル変更</h3>
+<p>identifierごとに解決した相対パスの集合をキャッシュする案があります。flushごとにキャッシュを破棄すれば、spec間でファイルが変わった後も古い結果を使い続けるおそれを抑えられます。ただし、specの実行中に同じflush区間内でsymlinkが差し替わると、新しいリンク先を記録できない可能性があります。</p>
+<p>計測中にファイルシステムが変化しないという前提を明示するか、キャッシュの無効化や変更の検知を用意する必要があります。ファイルが存在しないという結果を長く保持すると、後から生成されたテンプレートも記録できなくなります。symlinkのパスとリンク先のパスは引き続き記録します。</p>
+</section>
+
+<section id="other-speed">
+<span class="badge">コードからの改善候補</span>
+<h2>9. CIでの取得・spec選択・保存の改善候補</h2>
+<h3>A. 検証と統合での断片の再利用</h3>
+<p class="source">関連：<a href="../lib/rspec_tia/ci/gitlab.rb">ci/gitlab.rb / validate_fragment!</a>、<a href="../lib/rspec_tia/cli.rb">cli.rb / merge_fragments</a></p>
+<p>GitLabから取得した各断片をロードして検証した後、統合時に同じ断片をもう一度gzip展開し、JSONを解析します。一度ロードしたMapを検証と統合で再利用できます。統合結果は全断片の検証が成功してから公開し、全Mapを保持してもメモリ使用量が増えすぎないかを確認します。</p>
+<h3>B. artifactダウンロードの並列化</h3>
+<p>現在はartifactを順番にダウンロードします。ノード数が多くネットワークの待ち時間が長い環境では、同時取得数を少数に制限して並列に取得する案があります。APIの負荷やメモリ使用量を抑え、一つでも取得に失敗した場合は部分的な結果を公開しないようにします。今回は実GitLabでの短縮率を測っていません。</p>
+<h3>C. metricsでのspec一覧の再利用</h3>
+<p class="source">関連：<a href="../lib/rspec_tia/metrics.rb">metrics.rb:16, 31, 36</a>、<a href="../lib/rspec_tia/configuration.rb">configuration.rb:94</a></p>
+<p><code>write</code>と<code>summary</code>はそれぞれ<code>to_h</code>を呼ぶため、specを二度探索します。全実行時はPredictorの探索も含めて三度になります。同じCLI実行内で探索結果を共有すれば、処理と表示の整合性を保ちながら重複する探索を減らせます。収集側の改善より優先度は低めです。</p>
+<h3>D. 保存とgzipの処理時間</h3>
+<p>5,000 spec・10,000 source・50万edgeの合成Mapでは、<code>to_h</code>約0.080秒、JSON生成約0.0047秒、gzip約0.026秒でした。高速な圧縮設定は約0.0094秒でしたが、サイズが約174KBから約399KBへ増えました。</p>
+<p>この規模の合成データでの測定結果は、圧縮設定の変更より収集側の改善を優先する根拠になります。実データの依存密度やworker数が異なる場合は、取得時間とメモリ使用量も含めて再評価します。</p>
+</section>
+
+<section id="experiments">
+<span class="badge">未実装の実験候補</span>
+<h2>10. 実行されない宣言・再オープン・キャッシュ内の依存を補う</h2>
+<h3>A. TracePoint(:class)による定義ファイルの記録</h3>
+<p><code>const_source_location</code>で取得できるのは定数の定義位置です。同じクラスを後から再オープンしたファイルをすべて列挙することはできません。追加ファイルにあるvalidationなどがsuite開始前に実行されると、そのファイルへの依存がマップに残らない可能性があります。</p>
+<pre><code># account.rb
+class Account &lt; ApplicationRecord
+end
+
+# account_rules.rb
+class Account
+  validates :name, presence: true
+end
+
+# 実験する記録形式
+Accountというオブジェクト → { account.rb, account_rules.rb }</code></pre>
+<p>bootからロードが終わるまで<code>TracePoint(:class)</code>を使い、Class/Moduleオブジェクトごとに定義や再オープンを行ったファイルを記録する案があります。そのファイル一覧をdescribed_classやAR補完で参照すれば、単一の定義位置だけを参照する場合より多くのファイルを補えます。</p>
+<p>ただし、<code>Class.new</code>、<code>class_eval</code>、遅延ロード、同名定数の再定義の扱いは別途設計する必要があります。ロード中の記録から分かるのは定義や再オープンを行ったファイルです。どのspecがそのクラスを使ったかはロード中の記録だけでは分からないため、この案で記録するファイルが増えるのは、既存の補完で識別できたクラスやモジュールです。</p>
+<h3>B. ActionViewの静的なテンプレート依存を補完</h3>
+<p>fragment・collectionキャッシュにより子partialの描画が省略されると、描画通知からは子partialのファイルを記録できません。この制限は既存文書とfixtureでも扱われています。</p>
+<p><code>ActionView::Digestor.tree</code>などで静的に識別できる子テンプレートを補完する案があります。Rails内部への依存、動的なrender名、条件分岐、過剰選択は検証が必要です。現時点では比較実験の候補で、採用を勧める段階には至っていません。</p>
+<h3>C. Coverage開始済みの場合のモード確認</h3>
+<p class="source">関連：<a href="../lib/rspec_tia/boot.rb">boot.rb:16</a></p>
+<p>現在は<code>Coverage.running?</code>が真なら実行中の計測を使います。先に動いたツールが異なるモードで計測を始めていると、必要なlinesの結果がないまま、補完で得た依存だけを含むマップを保存するおそれがあります。推奨どおりbootを先に読み込む構成では起こりにくいものの、モードの不一致を明示的に検出する案もあります。</p>
+</section>
+
+<section id="roadmap">
+<h2>11. 実装の順序と改善の判断基準</h2>
+<div class="table-wrap"><table><thead><tr><th>段階</th><th>作業</th><th>確認したい結果</th></tr></thead><tbody><tr><td>1. 再現を固定</td><td>生成SHAのずれ、AR継承/STI、Ruby symlink、断片不整合を回帰ケースへ追加。</td><td>正常な事前マップを使い、変更後の全実行が失敗すること。その失敗specが選択されること。</td></tr><tr><td>2. 入力の信頼性</td><td>生成SHAと対象ツリーの整合、GitLab diff versionと完全性、共通の断片検証。</td><td>取得失敗・不完全な入力・正常な選択0件が区別されること。</td></tr><tr><td>3. 補完の改善</td><td>ARの祖先・STIと共通パス処理。</td><td>漏れの解消に加え、無関係なspecの増加を測ること。</td></tr><tr><td>4. 分離計測</td><td>取得回数、行走査、パス解決、Map追加、保存を実アプリで計測。</td><td>負荷の大きい箇所と、割当・GC・最大メモリを特定できること。</td></tr><tr><td>5. 性能改善</td><td>根拠の大きい箇所から一つずつ最適化。</td><td>同じ依存集合・hook帰属を保ち、実アプリで時間が短縮すること。</td></tr></tbody></table></div>
+<h3>選択漏れと過剰選択の検証</h3>
+<p>選択実行だけでは、選ばれなかったspecが失敗するかを確認できません。手書きの依存集合との比較、変更前のマップを用いた不具合注入、全実行のJUnit結果と照合するauditを併用します。依存エッジ数の増加だけで改善と判断せず、必要なspecの選択漏れと無関係なspecの過剰選択を別々に確認します。</p>
+<h3>今回確認した範囲と限界</h3>
+<ul><li>レビュー時の既存suiteは、一時コピーでローカルgemから依存解決を行い、205 examplesすべて成功しました。元のlockfileをそのまま使った実行ではありません。</li><li>実行環境はRuby 4.0.9、AR/Railsの再現は7.2.4です。全対応Ruby/Railsの組み合わせを今回確認したわけではありません。</li><li>AR継承・STI、Ruby symlink、生成後の依存変更では、選択漏れと変更後の全実行のassertion失敗を確認しました。</li><li>GitLabの競合・差分上限については公式仕様とコードによる判断です。</li><li>性能値は一時fixture・合成データの測定です。厳密な比較実験や実アプリ全体の性能保証ではありません。</li><li>再現スクリプトやベンチマークは、このHTMLに実行可能な形では同梱していません。性能改善に着手する際は測定条件を固定した再現用コードを残します。</li></ul>
+<div class="callout"><p>最初に着手する候補は、生成SHAと入力差分の整合性の確認、AR補完の祖先探索、symlink処理の改善です。その後、実アプリで処理ごとの時間を測り、その結果に基づいてflushと行走査を最適化する順序が妥当です。</p></div>
+</section>
+<footer>rspec_tia コードレビュー解説 · 2026-11-06 · この資料の追加以外に実装コードは変更していません。<br><a href="#overview">先頭へ戻る</a></footer>
+</main>
+</div>
+</body>
+</html>
