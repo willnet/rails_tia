@@ -1,7 +1,7 @@
 require 'rails_tia/cli'
 require 'zip'
 
-RSpec.describe 'GitLabマップ取得の完全性' do
+RSpec.describe 'Completeness checks for GitLab map downloads' do
   around do |example|
     original = ENV['CI_PROJECT_ID']
     ENV['CI_PROJECT_ID'] = '42'
@@ -57,7 +57,7 @@ RSpec.describe 'GitLabマップ取得の完全性' do
     expect(Dir.glob(File.join(@config.map_fragment_dir, '**', '*')).select { |path| File.file?(path) }).to be_empty
   end
 
-  it '9プロセス以上の全断片を検証してまとめる' do
+  it 'validates and merges all fragments from nine or more processes' do
     jobs
     entries = (1..10).to_h { |index| ["map-1-#{index}.json.gz", map_json(index)] }
     allow(@http).to receive(:get).with('/projects/42/jobs/1/artifacts').and_return(archive(entries))
@@ -68,7 +68,7 @@ RSpec.describe 'GitLabマップ取得の完全性' do
     expect(map.sources).not_to include('lib/old.rb')
   end
 
-  it 'ノードの全artifact取得に成功した場合だけマップを置き換える' do
+  it 'replaces the map only after fetching artifacts from every node' do
     jobs([{ 'id' => 1, 'name' => 'map 1/2', 'status' => 'success' },
           { 'id' => 2, 'name' => 'map 2/2', 'status' => 'success' }])
     [1, 2].each do |index|
@@ -80,7 +80,7 @@ RSpec.describe 'GitLabマップ取得の完全性' do
   end
 
   [RailsTia::Http::Error, RailsTia::Http::NotFound].each do |error|
-    it "1ノードの#{error}を列挙終了として扱わず既存マップを維持する" do
+    it "fails the fetch and preserves the existing map when one node raises #{error}" do
       jobs([{ 'id' => 1, 'name' => 'map 1/2', 'status' => 'success' },
             { 'id' => 2, 'name' => 'map 2/2', 'status' => 'success' }])
       allow(@http).to receive(:get).with('/projects/42/jobs/1/artifacts')
@@ -98,7 +98,7 @@ RSpec.describe 'GitLabマップ取得の完全性' do
     [{ 'id' => 1, 'name' => 'map 1/2', 'status' => 'success' }, { 'id' => 2, 'name' => 'map 1/2', 'status' => 'success' }],
     [{ 'id' => 1, 'name' => 'map ruby-3.3', 'status' => 'success' }],
   ].each_with_index do |values, index|
-    it "ジョブ不一致・ノード欠落・失敗・重複を検出する（#{index}）" do
+    it "rejects mismatched jobs and missing, failed, or duplicate nodes (case #{index})" do
       jobs(values)
       expect(@http).not_to receive(:get)
       expect_failure
@@ -113,7 +113,7 @@ RSpec.describe 'GitLabマップ取得の完全性' do
     -> { { 'map.json.gz' => map_json(1, time: Time.at(0)) } },
     -> { { 'map-1.json.gz' => map_json(1), 'map-2.json.gz' => 'broken JSON' } },
   ].each_with_index do |build_entries, index|
-    it "空・破損・古い・異なるコミットの断片をマップへ採用しない（#{index}）" do
+    it "rejects empty, corrupt, stale, or wrong-commit fragments (case #{index})" do
       jobs
       entries = instance_exec(&build_entries)
       allow(@http).to receive(:get).with('/projects/42/jobs/1/artifacts').and_return(archive(entries))
@@ -121,7 +121,7 @@ RSpec.describe 'GitLabマップ取得の完全性' do
     end
   end
 
-  it '壊れたZIPでも既存マップを維持する' do
+  it 'preserves the existing map when the ZIP archive is corrupt' do
     jobs
     allow(@http).to receive(:get).with('/projects/42/jobs/1/artifacts').and_return('truncated ZIP')
     expect_failure
@@ -141,7 +141,7 @@ RSpec.describe 'GitLabマップ取得の完全性' do
     { 'specs' => [nil] },
     { 'specs' => {} },
   ].each do |invalid_graph|
-    it "不正なグラフ#{invalid_graph.inspect}を公開せず既存マップを維持する" do
+    it "rejects the invalid graph #{invalid_graph.inspect} and preserves the existing map" do
       jobs
       invalid = JSON.generate(JSON.parse(map_json).merge(invalid_graph))
       allow(@http).to receive(:get).with('/projects/42/jobs/1/artifacts')

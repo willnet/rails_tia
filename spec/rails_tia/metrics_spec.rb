@@ -10,7 +10,7 @@ RSpec.describe RailsTia::Metrics do
                                     prediction: prediction)
   end
 
-  it '件数ベースの削減率を出す' do
+  it 'reports the fraction of spec files selected' do
     with_project(SPECS) do |root|
       metrics = described_class.new(config: config_for(root), result: result(specs: SPECS.first(1)))
 
@@ -23,7 +23,7 @@ RSpec.describe RailsTia::Metrics do
     end
   end
 
-  it 'junit.xmlがあれば実測時間で重み付けした削減率も出す' do
+  it 'reports the fraction of measured runtime selected when JUnit timings are available' do
     with_project(SPECS) do |root|
       durations = { 'spec/a_spec.rb' => 1.0, 'spec/b_spec.rb' => 9.0, 'spec/c_spec.rb' => 0.0, 'spec/d_spec.rb' => 0.0 }
       report = instance_double(RailsTia::JunitReport, empty?: false, durations: durations)
@@ -36,20 +36,20 @@ RSpec.describe RailsTia::Metrics do
     end
   end
 
-  it '全実行のときは理由を残す' do
+  it 'records the reason for a full run' do
     with_project(SPECS) do |root|
       metrics = described_class.new(
         config: config_for(root),
-        result: result(specs: SPECS, full_run: true, reason: 'Gemfile.lock が変更されたため'),
+        result: result(specs: SPECS, full_run: true, reason: 'Gemfile.lock changed'),
       )
 
-      expect(metrics.to_h).to include('full_run' => true, 'reason' => 'Gemfile.lock が変更されたため',
+      expect(metrics.to_h).to include('full_run' => true, 'reason' => 'Gemfile.lock changed',
                                       'selected_spec_count' => 4, 'total_spec_count' => 4)
-      expect(metrics.summary).to include 'Gemfile.lock が変更されたため'
+      expect(metrics.summary).to include 'Gemfile.lock changed'
     end
   end
 
-  it 'ファイルに書き出せる' do
+  it 'writes metrics to a file' do
     with_project(SPECS) do |root|
       config = config_for(root)
       path = described_class.new(config: config, result: result(specs: SPECS.first(2))).write
@@ -58,8 +58,8 @@ RSpec.describe RailsTia::Metrics do
     end
   end
 
-  describe '全実行のルールを無視した予測' do
-    it '予測が無ければ nil を返す' do
+  describe 'predictions without full-run rules' do
+    it 'returns nil when no prediction is available' do
       with_project(SPECS) do |root|
         metrics = described_class.new(config: config_for(root), result: result(specs: SPECS, full_run: true))
 
@@ -68,7 +68,7 @@ RSpec.describe RailsTia::Metrics do
       end
     end
 
-    it '件数と比率を返し、全実行の件数は変えない' do
+    it 'reports predicted counts and ratios while preserving the full-run totals' do
       with_project(SPECS) do |root|
         durations = { 'spec/a_spec.rb' => 1.0, 'spec/b_spec.rb' => 9.0, 'spec/c_spec.rb' => 0.0, 'spec/d_spec.rb' => 0.0 }
         report = instance_double(RailsTia::JunitReport, empty?: false, durations: durations)

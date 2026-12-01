@@ -7,7 +7,7 @@ RSpec.describe RailsTia::StaticMapping do
     ]
   end
 
-  it '命名規約どおりのspecを引ける' do
+  it 'finds specs that follow naming conventions' do
     with_project(%w(spec/models/user_spec.rb spec/jobs/import_job_spec.rb)) do |root|
       mapping = described_class.new(rules, root: root)
 
@@ -16,7 +16,7 @@ RSpec.describe RailsTia::StaticMapping do
     end
   end
 
-  it 'ネストしたパスも引ける' do
+  it 'finds specs for nested source paths' do
     with_project(%w(spec/models/v2/sell_case_spec.rb)) do |root|
       mapping = described_class.new(rules, root: root)
 
@@ -24,7 +24,7 @@ RSpec.describe RailsTia::StaticMapping do
     end
   end
 
-  it 'controllerからrequest specを引ける' do
+  it 'maps a controller to its request spec' do
     with_project(%w(spec/requests/api/v2/users_request_spec.rb)) do |root|
       mapping = described_class.new(rules, root: root)
 
@@ -33,7 +33,7 @@ RSpec.describe RailsTia::StaticMapping do
     end
   end
 
-  it 'カバレッジに現れないビューを、そのディレクトリのrequest specに対応づけられる' do
+  it 'maps a view missing from coverage to the request spec for its directory' do
     with_project(%w(spec/requests/sell_cases_request_spec.rb)) do |root|
       mapping = described_class.new(rules, root: root)
 
@@ -42,7 +42,7 @@ RSpec.describe RailsTia::StaticMapping do
     end
   end
 
-  it '解決先が実在しない場合は捨てる（単複の揺れやタイポによる誤変換を落とすため）' do
+  it 'discards mappings to nonexistent spec files' do
     with_project(%w(spec/requests/frequently_search_keywords_request_spec.rb)) do |root|
       mapping = described_class.new(rules, root: root)
 
@@ -51,7 +51,7 @@ RSpec.describe RailsTia::StaticMapping do
     end
   end
 
-  it '部分一致では発火しない（パターンは完全一致）' do
+  it 'requires the pattern to match the entire path' do
     with_project(%w(spec/models/user_spec.rb)) do |root|
       mapping = described_class.new(rules, root: root)
 
@@ -59,7 +59,7 @@ RSpec.describe RailsTia::StaticMapping do
     end
   end
 
-  it '雛形と後方参照の数が食い違うルールは、そのルールだけ無視して続行する' do
+  it 'skips only the rule whose placeholder count differs from its capture count' do
     broken = [{ 'source' => 'app/(.+)\.rb', 'test' => 'spec/%s/%s_spec.rb' }]
 
     with_project(%w(spec/models/user_spec.rb)) do |root|
@@ -70,7 +70,7 @@ RSpec.describe RailsTia::StaticMapping do
     end
   end
 
-  it '複数パスをまとめて変換できる' do
+  it 'maps multiple source paths in one call' do
     with_project(%w(spec/models/user_spec.rb spec/jobs/import_job_spec.rb)) do |root|
       mapping = described_class.new(rules, root: root)
 

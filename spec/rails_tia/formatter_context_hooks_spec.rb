@@ -1,7 +1,7 @@
 require 'open3'
 require 'rbconfig'
 
-RSpec.describe 'context hookの依存帰属' do
+RSpec.describe 'Dependency attribution for context hooks' do
   def project_run(order, failure: nil)
     Dir.mktmpdir do |root|
       files = {}
@@ -53,7 +53,8 @@ RSpec.describe 'context hookの依存帰属' do
   end
 
   ['defined', 'rand:12', 'rand:97'].each do |order|
-    it "before/after・ネスト・複数group・suiteの帰属を保つ（#{order}）" do
+    it "maps before and after hooks in nested and sibling groups to their spec file " \
+       "and suite hooks to every spec file (#{order})" do
       project_run(order) do |map, status, output|
         expect(status.success?).to be(true), output
         %w(a_before a_after nested second).each do |name|
@@ -71,7 +72,7 @@ RSpec.describe 'context hookの依存帰属' do
   end
 
   [:before, :after].each do |hook|
-    it "#{hook}(:context)で失敗しても不完全なマップを新鮮と判定しない" do
+    it "marks the incomplete map as stale when #{hook}(:context) fails" do
       project_run('defined', failure: hook) do |map, status, output|
         expect(status.success?).to be(false), output
         expect(output).to include('saving the generated map as stale')

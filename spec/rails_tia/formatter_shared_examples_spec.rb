@@ -1,8 +1,8 @@
 require 'open3'
 require 'rbconfig'
 
-RSpec.describe 'shared examplesの依存マップ' do
-  it '各利用元へ依存を記録し、予測したパスから実際のexampleを実行できる' do
+RSpec.describe 'Dependency mapping for shared examples' do
+  it 'records dependencies for each including spec file and runs its examples from the predicted paths' do
     Dir.mktmpdir do |root|
       files = {
         'lib/value.rb' => <<~RUBY,

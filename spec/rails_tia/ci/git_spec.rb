@@ -33,7 +33,7 @@ RSpec.describe RailsTia::Ci::Git do
     end
   end
 
-  it '取得に成功した空の差分は正常なゼロ件予測になる' do
+  it 'returns an empty selection when the diff succeeds and contains no changes' do
     with_repository do |_root, config, map|
       context = described_class.new(config).context
       expect(context.changed_files).to eq([])
@@ -44,7 +44,7 @@ RSpec.describe RailsTia::Ci::Git do
   end
 
   ['missing', 'unrelated'].each do |base|
-    it "#{base}のbaseでは原因を残して失敗し、CLIからも正常なゼロ件を返さない" do
+    it "reports the git error and exits the CLI with a nonzero status when the diff base is #{base}" do
       with_repository do |root, config, _map|
         if base == 'unrelated'
           git(root, 'checkout', '--orphan', 'unrelated')
@@ -66,7 +66,7 @@ RSpec.describe RailsTia::Ci::Git do
     end
   end
   [false, true].each do |modify|
-    it "リネーム前後の依存を選択する（内容変更: #{modify}）" do
+    it "selects specs affected by either path of a rename (content modified: #{modify})" do
       with_repository do |root, config, map|
         File.write(File.join(root, 'lib/a.rb'), (1..20).map { |n| "# line #{n}\n" }.join)
         git(root, 'add', 'lib/a.rb')
@@ -84,7 +84,7 @@ RSpec.describe RailsTia::Ci::Git do
     end
   end
 
-  it '追加・削除・通常変更と空白や改行を含むパスを保持する' do
+  it 'preserves added, deleted, and modified paths, including those containing whitespace' do
     with_repository do |root, config, _map|
       paths = ["lib/ space.rb ", "lib/line\nbreak.rb", "lib/tab\tname.rb"]
       paths.each { |path| File.write(File.join(root, path), '# new') }

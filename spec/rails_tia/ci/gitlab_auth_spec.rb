@@ -1,6 +1,6 @@
 require 'rails_tia/cli'
 
-RSpec.describe 'GitLab API認証' do
+RSpec.describe 'GitLab API authentication' do
   around do |example|
     values = { 'CI_API_V4_URL' => 'https://gitlab.example.test/api/v4', 'CI_PROJECT_ID' => '42',
                'CI_MERGE_REQUEST_IID' => '7', 'CI_PIPELINE_SOURCE' => 'merge_request_event',
@@ -20,14 +20,14 @@ RSpec.describe 'GitLab API認証' do
     RailsTia::Cli.start([*arguments, '--root', @root])
   end
 
-  it 'JOB-TOKENだけでは通信せず、設定すべき変数と権限を伝える' do
+  it 'identifies the required variable and permissions without making a request when only JOB-TOKEN is available' do
     ENV.delete('RAILS_TIA_GITLAB_TOKEN')
     expect(Net::HTTP).not_to receive(:start)
     expect { expect(cli('select')).to eq(1) }
       .to output(/RAILS_TIA_GITLAB_TOKEN.*read_api/).to_stderr
   end
 
-  it 'map fetchにもAPI tokenが必要で、古いマップを上書きしない' do
+  it 'requires an API token for map fetch and preserves the existing map' do
     ENV['RAILS_TIA_GITLAB_TOKEN'] = ''
     config = RailsTia::Configuration.load(root: @root)
     map = RailsTia::Map.new(generated_at: Time.now).add('spec/a_spec.rb', ['lib/a.rb'])
@@ -38,7 +38,7 @@ RSpec.describe 'GitLab API認証' do
     expect(File.binread(config.map_path)).to eq(original)
   end
 
-  it 'MR差分リクエストにはPRIVATE-TOKENを設定する' do
+  it 'sets PRIVATE-TOKEN on merge request diff requests' do
     response = Net::HTTPOK.new('1.1', '200', 'OK')
     allow(response).to receive(:body).and_return('[{"old_path":"lib/a.rb","new_path":"lib/b.rb"}]')
     connection = instance_double(Net::HTTP)
@@ -54,7 +54,7 @@ RSpec.describe 'GitLab API認証' do
   end
 
   [['401', Net::HTTPUnauthorized], ['403', Net::HTTPForbidden], ['404', Net::HTTPNotFound]].each do |code, response_class|
-    it "#{response_class}では非ゼロ終了し、トークンを表示しない" do
+    it "exits with a nonzero status for #{response_class} without disclosing the token" do
       response = response_class.new('1.1', code, 'Denied')
       connection = instance_double(Net::HTTP, request: response)
       allow(Net::HTTP).to receive(:start).and_yield(connection)
@@ -66,7 +66,7 @@ RSpec.describe 'GitLab API認証' do
     end
   end
   [Net::HTTPUnauthorized, Net::HTTPForbidden].each do |response_class|
-    it "artifactの#{response_class}を空の結果にせず既存マップを維持する" do
+    it "reports #{response_class} when fetching artifacts and preserves the existing map" do
       config = RailsTia::Configuration.load(root: @root)
       RailsTia::Map.new.add('spec/a_spec.rb', ['lib/a.rb']).dump(config.map_path)
       original = File.binread(config.map_path)

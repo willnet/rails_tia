@@ -1,6 +1,6 @@
 require 'rails_tia/cli'
 
-RSpec.describe 'map fetch後の予測' do
+RSpec.describe 'Spec selection after map fetch' do
   def write_map(path, time, source)
     map = RailsTia::Map.new(generated_at: time)
     map.add('spec/a_spec.rb', [source])
@@ -28,9 +28,9 @@ RSpec.describe 'map fetch後の予測' do
     allow_any_instance_of(RailsTia::Cli).to receive(:warn)
   end
 
-  { 'なし' => nil, '古い' => -10 * 86_400, '新鮮' => 0 }.each do |name, age|
+  { 'missing' => nil, 'stale' => -10 * 86_400, 'fresh' => 0 }.each do |name, age|
     [[], ['--no-merge']].each do |options|
-      it "取得ゼロ件で既存マップが#{name}なら後続selectは全実行になる #{options.join(' ')}" do
+      it "selects a full run when map #{(['fetch'] + options).join(' ')} finds no fragments and the local map is #{name}" do
         write_map(@config.map_path, Time.now + age, 'lib/old.rb') if age
         allow(@adapter).to receive(:fetch_map_fragments).and_return([])
 
@@ -41,7 +41,7 @@ RSpec.describe 'map fetch後の予測' do
     end
   end
 
-  it '取得した断片で既存マップを置き換え、後続selectで新しい依存を使う' do
+  it 'replaces the local map with fetched fragments and uses the new dependencies for selection' do
     allow(ENV).to receive(:[]).and_call_original
     allow(ENV).to receive(:[]).with('RAILS_TIA_REPORT_DIR').and_return('history')
     write_map(@config.map_path, Time.now, 'lib/old.rb')
@@ -59,7 +59,7 @@ RSpec.describe 'map fetch後の予測' do
     expect(merged.fetch('map_id')).to eq(selected.fetch('map_id'))
   end
 
-  it '取得に対応しないアダプタでは既存マップを維持して非ゼロ終了する' do
+  it 'preserves the local map and exits with a nonzero status when the adapter cannot fetch fragments' do
     write_map(@config.map_path, Time.now, 'lib/old.rb')
     original = File.binread(@config.map_path)
     allow(RailsTia::Ci).to receive(:build).and_return(RailsTia::Ci::Git.new(@config))
@@ -71,7 +71,7 @@ RSpec.describe 'map fetch後の予測' do
     expect(File.binread(@config.map_path)).to eq(original)
   end
 
-  it '壊れた既存マップではselectが何も出力せず非ゼロ終了する' do
+  it 'exits with a nonzero status and empty stdout when select encounters a corrupt map' do
     FileUtils.mkdir_p(File.dirname(@config.map_path))
     File.binwrite(@config.map_path, "\x1f\x8b\x08\x00broken".b)
     diagnostic = nil
@@ -81,7 +81,7 @@ RSpec.describe 'map fetch後の予測' do
     expect(diagnostic).to include('Invalid map file', @config.map_path)
   end
 
-  it '取得成功時の--no-mergeは既存マップを変更しない' do
+  it 'preserves the local map when a fetch succeeds with --no-merge' do
     write_map(@config.map_path, Time.now, 'lib/old.rb')
     original = File.binread(@config.map_path)
     fragment = File.join(@root, 'download/new.json.gz')

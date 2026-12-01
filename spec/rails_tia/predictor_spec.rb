@@ -30,7 +30,7 @@ RSpec.describe RailsTia::Predictor do
     RailsTia::Map.new(generated_at: Time.now)
   end
 
-  it 'カバレッジマップの逆引きでspecを選ぶ' do
+  it 'selects specs by looking up changed sources in the coverage map' do
     with_project(PROJECT_FILES) do |root|
       map = fresh_map
         .add('spec/requests/api/v2/users_request_spec.rb', %w(app/models/user.rb))
@@ -44,7 +44,7 @@ RSpec.describe RailsTia::Predictor do
     end
   end
 
-  it 'マップに載っていない新規ファイルは静的マッピングで拾う' do
+  it 'uses static mappings for new files missing from the map' do
     with_project(PROJECT_FILES) do |root|
       map = fresh_map.add('spec/models/user_spec.rb', %w(app/models/user.rb))
 
@@ -54,7 +54,7 @@ RSpec.describe RailsTia::Predictor do
     end
   end
 
-  it 'カバレッジに現れないビューも静的マッピングで拾う' do
+  it 'uses static mappings for views missing from coverage' do
     with_project(PROJECT_FILES) do |root|
       map = fresh_map.add('spec/models/user_spec.rb', %w(app/models/user.rb))
 
@@ -64,7 +64,7 @@ RSpec.describe RailsTia::Predictor do
     end
   end
 
-  it '変更されたspecそのものは無条件に対象に入れる' do
+  it 'always selects changed spec files' do
     with_project(PROJECT_FILES) do |root|
       map = fresh_map.add('spec/models/user_spec.rb', %w(app/models/user.rb))
 
@@ -74,7 +74,7 @@ RSpec.describe RailsTia::Predictor do
     end
   end
 
-  it '3つの経路の和集合を返す' do
+  it 'combines specs from the coverage map, static mappings, and changed spec files' do
     with_project(PROJECT_FILES) do |root|
       map = fresh_map.add('spec/requests/api/v2/users_request_spec.rb', %w(app/models/user.rb))
 
@@ -91,7 +91,7 @@ RSpec.describe RailsTia::Predictor do
     end
   end
 
-  it '削除されたspecは実行対象から外す（存在しないパスを渡すとrspecが落ちるため）' do
+  it 'excludes deleted spec files so RSpec receives only existing paths' do
     with_project(PROJECT_FILES) do |root|
       # Use a path not covered by static mappings to test only candidates from the coverage map.
       map = fresh_map.add('spec/models/deleted_spec.rb', %w(app/lib/foo.rb))
@@ -124,7 +124,7 @@ RSpec.describe RailsTia::Predictor do
     end
   end
 
-  it '影響するspecが無ければ空を返す（ジョブ側で早期終了できるようにするため）' do
+  it 'returns an empty selection when no specs are affected so the job can exit early' do
     with_project(PROJECT_FILES) do |root|
       result = build(root, fresh_map.add('spec/models/user_spec.rb', %w(app/models/user.rb)))
         .call(context(%w(README.md)))
@@ -134,8 +134,8 @@ RSpec.describe RailsTia::Predictor do
     end
   end
 
-  describe '全実行になる場合' do
-    it '理由と、全specの一覧を返す' do
+  describe 'when a full run is required' do
+    it 'returns the reason and the list of all specs' do
       with_project(PROJECT_FILES) do |root|
         map = fresh_map.add('spec/models/user_spec.rb', %w(app/models/user.rb))
 
@@ -147,7 +147,7 @@ RSpec.describe RailsTia::Predictor do
       end
     end
 
-    it 'マップが使えれば、全実行のルールを無視した予測も返す' do
+    it 'also returns a prediction without full-run rules when the map is usable' do
       with_project(PROJECT_FILES) do |root|
         map = fresh_map.add('spec/models/user_spec.rb', %w(app/models/user.rb))
 
@@ -163,7 +163,7 @@ RSpec.describe RailsTia::Predictor do
       end
     end
 
-    it '強制したときも、選択実行と同じ予測を返す' do
+    it 'returns the same prediction as a selective run when a full run is forced' do
       with_project(PROJECT_FILES) do |root|
         map = fresh_map.add('spec/models/user_spec.rb', %w(app/models/user.rb))
         predictor = build(root, map)
@@ -179,7 +179,7 @@ RSpec.describe RailsTia::Predictor do
       end
     end
 
-    it 'MR以外、マップが無い、マップが古いときは予測を返さない' do
+    it 'omits the prediction outside merge requests or when the map is missing or stale' do
       with_project(PROJECT_FILES) do |root|
         stale = RailsTia::Map.new(generated_at: Time.now - (30 * 24 * 60 * 60))
           .add('spec/models/user_spec.rb', %w(app/models/user.rb))
@@ -200,7 +200,7 @@ RSpec.describe RailsTia::Predictor do
       end
     end
 
-    it '予測の計算に失敗しても全実行を続け、エラーを記録する' do
+    it 'records prediction errors and proceeds with the full run' do
       with_project(PROJECT_FILES) do |root|
         map = fresh_map.add('spec/models/user_spec.rb', %w(app/models/user.rb))
         predictor = build(root, map, 'static_mapping' => [{ 'source' => '(', 'test' => 'spec/models/user_spec.rb' }])
@@ -217,7 +217,7 @@ RSpec.describe RailsTia::Predictor do
       end
     end
 
-    it 'マップが古ければ全実行にする' do
+    it 'requests a full run when the map is stale' do
       with_project(PROJECT_FILES) do |root|
         stale = RailsTia::Map.new(generated_at: Time.now - (30 * 24 * 60 * 60))
           .add('spec/models/user_spec.rb', %w(app/models/user.rb))

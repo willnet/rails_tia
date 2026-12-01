@@ -31,7 +31,7 @@ RSpec.describe RailsTia::JunitReport do
     XML
   end
 
-  it 'specファイル単位に実行時間を合算する（プロセスをまたいでも合算する）' do
+  it 'sums durations by spec file across processes' do
     Dir.mktmpdir do |dir|
       write_junit(dir, 'a.xml', xml_a)
       write_junit(dir, 'b.xml', xml_b)
@@ -44,7 +44,7 @@ RSpec.describe RailsTia::JunitReport do
     end
   end
 
-  it 'failure と error のどちらも失敗として集める' do
+  it 'counts both failure and error elements as failures' do
     Dir.mktmpdir do |dir|
       write_junit(dir, 'a.xml', xml_a)
       write_junit(dir, 'b.xml', xml_b)
@@ -54,7 +54,7 @@ RSpec.describe RailsTia::JunitReport do
     end
   end
 
-  it '壊れたxmlがあっても他のファイルの集計は続ける（ジョブのタイムアウトで途中で切れるため）' do
+  it 'keeps results from other files when a job timeout truncates an XML report' do
     Dir.mktmpdir do |dir|
       write_junit(dir, 'a.xml', xml_a)
       write_junit(dir, 'broken.xml', '<testsuite><testcase file="./spec/x_spec.rb"')
@@ -66,7 +66,7 @@ RSpec.describe RailsTia::JunitReport do
     end
   end
 
-  it 'junit.xmlが無ければ空とみなす' do
+  it 'returns an empty report when no JUnit files exist' do
     Dir.mktmpdir { |dir| expect(described_class.load_dir(dir)).to be_empty }
   end
 
