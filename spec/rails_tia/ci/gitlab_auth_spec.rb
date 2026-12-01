@@ -70,21 +70,23 @@ RSpec.describe 'GitLab API authentication' do
       config = RailsTia::Configuration.load(root: @root)
       RailsTia::Map.new.add('spec/a_spec.rb', ['lib/a.rb']).dump(config.map_path)
       original = File.binread(config.map_path)
-      connection = instance_double(Net::HTTP)
+      connection = instance_double(Net::HTTP, 'ignore_eof=': false)
       allow(Net::HTTP).to receive(:start).and_yield(connection)
-      allow(connection).to receive(:request) do |request|
-        case request.path
+      respond = lambda do |path|
+        case path
         when /\/pipelines\?/
-          response = Net::HTTPOK.new('1.1', '200', 'OK')
-          allow(response).to receive(:body).and_return('[{"id":100}]')
-          response
+          Net::HTTPOK.new('1.1', '200', 'OK').tap { |ok| allow(ok).to receive(:body).and_return('[{"id":100}]') }
         when /\/jobs\?/
-          response = Net::HTTPOK.new('1.1', '200', 'OK')
-          allow(response).to receive(:body).and_return('[{"id":1,"name":"rails_tia_map","status":"success"}]')
-          response
+          Net::HTTPOK.new('1.1', '200', 'OK').tap do |ok|
+            allow(ok).to receive(:body).and_return('[{"id":1,"name":"rails_tia_map","status":"success"}]')
+          end
         else
           response_class.new('1.1', response_class == Net::HTTPUnauthorized ? '401' : '403', 'Denied')
         end
+      end
+      # Like Net::HTTP#request, pass the response to a block when one is given.
+      allow(connection).to receive(:request) do |request, &block|
+        respond.call(request.path).tap { |response| block&.call(response) }
       end
       expect { expect(cli('map', 'fetch')).to eq(1) }.to output(/Denied/).to_stderr
       expect(File.binread(config.map_path)).to eq(original)

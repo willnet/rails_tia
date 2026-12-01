@@ -53,7 +53,7 @@ module RailsTia
       end
     rescue Ci::Gitlab::AuthenticationError, Ci::GithubActions::Error, Http::Error, Ci::Git::CommandError,
            Ci::UnknownAdapterError, Ci::Base::UnsupportedError, Map::FormatError, RunReport::Error,
-           StaticMapping::InvalidGlob, Fallback::InvalidForceValue, Errno::ENOENT => e
+           StaticMapping::InvalidGlob, Fallback::InvalidForceValue, RailsTia::Error, Errno::ENOENT => e
       warn "[rails_tia] #{e.message}"
       1
     end
@@ -152,7 +152,12 @@ module RailsTia
         return 1
       end
 
-      merge_fragments(fragments)
+      commit = ENV['CI_COMMIT_SHA']
+      if commit && %w[auto gitlab].include?(config.ci_adapter)
+        merge_fragments(fragments, expected_commit: commit, max_age_days: config.map_max_age_days)
+      else
+        merge_fragments(fragments)
+      end
     end
 
     def map_fetch
@@ -177,13 +182,13 @@ module RailsTia
       merge_fragments(fragments)
     end
 
-    def merge_fragments(fragments)
+    def merge_fragments(fragments, **validation)
       path = @options[:output] || config.map_path
       report = RunReport.for('map_merge', config)
       if report
-        map = report.merge_map(fragments, path)
+        map = report.merge_map(fragments, path, **validation)
       else
-        map = Map.merge_files(fragments)
+        map = Map.merge_files(fragments, **validation)
         map.dump(path)
       end
       warn format('[rails_tia] Merged %d fragments -> %s (%d specs / %d sources)',

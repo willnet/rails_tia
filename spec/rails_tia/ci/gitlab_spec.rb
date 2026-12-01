@@ -87,7 +87,7 @@ RSpec.describe RailsTia::Ci::Gitlab do
         'map_ref' => 'master',
         'map_pipeline_source' => 'schedule',
         'map_job_name' => 'rails_tia_map',
-        'map_artifact_glob' => 'tmp/rails_tia/fragments',
+        'map_artifact_path' => 'tmp/rails_tia/fragments',
       )
     end
 
@@ -113,7 +113,7 @@ RSpec.describe RailsTia::Ci::Gitlab do
           zip.put_next_entry('other/report.xml')
           zip.write('<testsuite/>')
         end.string
-        allow(http).to receive(:get).with('/projects/42/jobs/1/artifacts').and_return(archive)
+        allow_download(http, '/projects/42/jobs/1/artifacts', archive)
 
         Dir.mktmpdir do |dir|
           saved = adapter.fetch_map_fragments(dir)
@@ -121,7 +121,7 @@ RSpec.describe RailsTia::Ci::Gitlab do
           expect(saved.map { |path| File.basename(path) })
             .to eq %w(job_1_0_map-3-1.json.gz job_1_1_map-3-2.json.gz)
           # Do not request artifacts for unrelated jobs.
-          expect(http).not_to have_received(:get).with(a_string_including('/jobs/2/'))
+          expect(http).not_to have_received(:download).with(a_string_including('/jobs/2/'), anything)
         end
       end
     end

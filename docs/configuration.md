@@ -100,7 +100,7 @@ Attribution requires a line counter to advance. Calling a preloaded single-line 
 | `ci.gitlab.map_ref` | `master` | Git ref that runs the map pipeline. Set to `main` for a pipeline on that branch. |
 | `ci.gitlab.map_pipeline_source` | `schedule` | GitLab pipeline source used for map generation, for example `schedule` or `push`. |
 | `ci.gitlab.map_job_name` | `null` | Job name required for fetching. For numeric parallel jobs such as `rspec-map 1/4`, use the base name `rspec-map`. |
-| `ci.gitlab.map_artifact_glob` | `tmp/rails_tia/fragments` | Directory, glob, or file path inside each job artifact used to locate `.json` or `.json.gz` fragments. Match the paths actually archived by the job. |
+| `ci.gitlab.map_artifact_path` | `tmp/rails_tia/fragments` | File, directory, or glob inside each job artifact used to locate `.json` or `.json.gz` fragments. A path without wildcards that ends in `.json` or `.json.gz` is downloaded on its own from each job. Any other value is a directory or glob, and the whole artifact archive is downloaded. The path must be relative and must not contain `.` or `..` segments. A leading `./` is ignored. Match the paths actually archived by the job. Omitting the key keeps the default artifact directory. Setting it to an empty value uses `map.fragment_dir`. The former name `map_artifact_glob` is rejected. |
 
 ### GitHub Actions
 

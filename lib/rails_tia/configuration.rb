@@ -41,7 +41,7 @@ module RailsTia
           'map_ref' => 'master',
           'map_pipeline_source' => 'schedule',
           'map_job_name' => nil,
-          'map_artifact_glob' => 'tmp/rails_tia/fragments',
+          'map_artifact_path' => 'tmp/rails_tia/fragments',
         },
         'github_actions' => {
           'map_workflow' => nil,
@@ -68,6 +68,15 @@ module RailsTia
       raw ||= {}
       @data = deep_merge(DEFAULTS, raw)
       @app_dirs = build_app_dirs
+      gitlab = raw.dig('ci', 'gitlab') if raw['ci'].is_a?(Hash)
+      if gitlab.is_a?(Hash)
+        if gitlab.key?('map_artifact_glob')
+          raise Error, 'ci.gitlab.map_artifact_glob was renamed to ci.gitlab.map_artifact_path'
+        end
+        if gitlab.key?('map_artifact_path')
+          @data.dig('ci', 'gitlab')['map_artifact_path'] = artifact_path(gitlab['map_artifact_path'])
+        end
+      end
       rails = raw['rails']
       if rails.is_a?(Hash) && rails.key?('form_allocations') && !rails.key?('object_allocations')
         warn '[rails_tia] rails.form_allocations is deprecated; use rails.object_allocations to configure tracking for all application classes'
@@ -156,6 +165,21 @@ module RailsTia
 
       path = File::ALT_SEPARATOR ? dir.tr(File::ALT_SEPARATOR, '/') : dir
       !File.absolute_path?(path) && !path.split('/').include?('..')
+    end
+
+    # Artifact paths are matched against archive entries and sent in API URLs, so keep them inside the artifacts.
+    # A leading ./ is dropped because archive entries never start with it.
+    def artifact_path(value)
+      # An empty value makes the GitLab adapter use map.fragment_dir.
+      return value if value.nil? || value == ''
+
+      path = value.is_a?(String) ? value.sub(%r{\A(?:\./)+}, '') : nil
+      segments = path&.chomp('/')&.split('/', -1)
+      if path.nil? || path.start_with?('/') || segments.empty? || segments.any? { |segment| ['', '.', '..'].include?(segment) }
+        raise Error, "ci.gitlab.map_artifact_path must be a relative path inside the job artifacts: #{value.inspect}"
+      end
+
+      path
     end
 
     def dig(*keys) = @data.dig(*keys)

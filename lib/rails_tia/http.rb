@@ -34,11 +34,8 @@ module RailsTia
     # Report errors with the requested URI, not a redirect target, to keep signed CDN URLs out of CI logs.
     def get(path)
       uri = URI.parse("#{@base_url}#{path}")
-      response = follow_redirects(uri)
-      raise NotFound, "GET #{uri} not found: #{response.code} #{response.message}" if response.is_a?(Net::HTTPNotFound)
-      raise Gone, "GET #{uri} gone: #{response.code} #{response.message}" if response.is_a?(Net::HTTPGone)
-      raise Error, "GET #{uri} failed: #{response.code} #{response.message}" unless response.is_a?(Net::HTTPSuccess)
-
+      response = follow_redirects(uri) { |target, headers| perform(target, headers) }
+      check_response!(uri, response)
       response.body
     rescue *NETWORK_ERRORS => e
       raise Error, "GET #{uri} failed: #{e.class}: #{e.message}"
@@ -48,14 +45,37 @@ module RailsTia
       JSON.parse(get(path))
     end
 
+    # Stream the response body to a file so large artifacts are not held in memory.
+    def download(path, destination)
+      uri = URI.parse("#{@base_url}#{path}")
+      follow_redirects(uri) do |target, headers|
+        stream(target, headers) do |response|
+          next if response.is_a?(Net::HTTPRedirection)
+
+          check_response!(uri, response)
+          File.open(destination, 'wb') { |file| response.read_body { |chunk| file.write(chunk) } }
+        end
+      end
+      destination
+    rescue *NETWORK_ERRORS => e
+      raise Error, "GET #{uri} failed: #{e.class}: #{e.message}"
+    end
+
     private
 
+    def check_response!(uri, response)
+      raise NotFound, "GET #{uri} not found: #{response.code} #{response.message}" if response.is_a?(Net::HTTPNotFound)
+      raise Gone, "GET #{uri} gone: #{response.code} #{response.message}" if response.is_a?(Net::HTTPGone)
+      raise Error, "GET #{uri} failed: #{response.code} #{response.message}" unless response.is_a?(Net::HTTPSuccess)
+    end
+
     # GitLab.com may redirect artifact downloads through a CDN.
+    # The block performs one request and returns its response.
     def follow_redirects(uri)
       target = uri
       headers = @headers
       (MAX_REDIRECTS + 1).times do
-        response = perform(target, headers)
+        response = yield(target, headers)
         return response unless response.is_a?(Net::HTTPRedirection)
 
         location = response['location']
@@ -76,14 +96,30 @@ module RailsTia
     def origin(uri) = [uri.scheme, uri.host, uri.port]
 
     def perform(uri, headers)
+      start(uri) { |http| http.request(build_request(uri, headers)) }
+    end
+
+    # Fail on a body shorter than Content-Length instead of saving a truncated file.
+    def stream(uri, headers, &block)
+      start(uri) do |http|
+        http.ignore_eof = false
+        http.request(build_request(uri, headers), &block)
+      end
+    end
+
+    def build_request(uri, headers)
       request = Net::HTTP::Get.new(uri)
       headers.each { |key, value| request[key] = value }
+      request
+    end
+
+    def start(uri, &block)
       options = {
         use_ssl: uri.scheme == 'https',
         open_timeout: OPEN_TIMEOUT_SECONDS,
         read_timeout: READ_TIMEOUT_SECONDS,
       }
-      Net::HTTP.start(uri.host, uri.port, **options) { |http| http.request(request) }
+      Net::HTTP.start(uri.host, uri.port, **options, &block)
     end
   end
 end

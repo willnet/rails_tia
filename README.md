@@ -146,10 +146,31 @@ ci:
     map_ref: main  # Defaults to master.
     map_pipeline_source: schedule
     map_job_name: rspec-map
-    map_artifact_glob: tmp/rails_tia/fragments
+    map_artifact_path: tmp/rails_tia/node-map.json.gz
 ```
 
-In the map job, run the full suite with coverage and publish the fragment directory from every worker. Use a single job or GitLab's numeric parallel jobs (e.g. `rspec-map 1/4`). If you customize fragment paths, update both the job artifacts and `map_artifact_glob`.
+In the map job, run the full suite with coverage, then merge the fragments of that job's processes into one file at a fixed path and publish it. Use a single job or GitLab's numeric parallel jobs (e.g. `rspec-map 1/4`).
+
+```yaml
+rspec-map:
+  parallel: 4
+  script:
+    # Run this node's share of the suite with the rails_tia formatter, using your existing split.
+    - bundle exec ruby -rrails_tia/boot -S rspec --require rails_tia/formatter --format RailsTia::Formatter ...
+    - bundle exec rails-tia map merge --output tmp/rails_tia/node-map.json.gz
+  artifacts:
+    paths:
+      - tmp/rails_tia/node-map.json.gz
+      # Logs, coverage, and other reports can stay in the same artifacts.
+```
+
+When `map_artifact_path` names a `.json` or `.json.gz` file without wildcards, `map fetch` asks GitLab for that file alone from each node, so logs and coverage in the same artifacts are not downloaded. It still checks that every node succeeded and that each node's map is valid, fresh, and from the pipeline's commit.
+
+`map_artifact_path` can instead name a directory or a glob, such as the default `tmp/rails_tia/fragments`. `map fetch` then downloads each node's whole artifact archive and reads every matching fragment, which can transfer far more than the maps when the artifacts also contain logs or coverage.
+
+You can also add a job that runs after all nodes and only merges their fragments, as in the [GitHub Actions guide](docs/github-actions.md). Publish the fragment directory from each node with distinct fragment names, run `bundle exec rails-tia map merge` in a job with `needs: [rspec-map]`, publish `tmp/rails_tia/map.json.gz`, and set `map_job_name` to that job and `map_artifact_path` to `tmp/rails_tia/map.json.gz`. GitLab downloads the full artifacts of every needed job into the merge job, and rails_tia sees only the merge job, so it cannot check that every node's fragments reached the merge.
+
+In GitLab CI, `map merge` checks every input before writing the node map. Each fragment must contain at least one test file, have a timestamp within `map.max_age_days`, and match `CI_COMMIT_SHA`. An empty worker fragment fails the merge even if another worker recorded tests. Outside GitLab CI, fragments with different recorded commits still fail the merge.
 
 In merge request jobs, run `bundle exec rails-tia map fetch` before selection. It merges fragments from the latest successful matching pipeline. If no pipeline matches, selection runs the full suite. Incomplete jobs, invalid or stale fragments, and API or download errors fail the fetch and preserve the existing map. Stop the job if fetching fails.
 
