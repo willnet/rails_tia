@@ -157,12 +157,7 @@ module RailsTia
       end
 
       def validate_fragment!(path, pipeline)
-        map = Map.load(path)
-        raise Map::FormatError, "Empty map fragment: #{path}" if map.empty?
-        raise Map::FormatError, "Invalid or stale map fragment: #{path}" if map.stale?(max_age_days: @config.map_max_age_days)
-        if pipeline['sha'] && map.commit_sha != pipeline['sha']
-          raise Map::FormatError, "Map fragment does not match the source commit: #{path}"
-        end
+        Map.load(path).validate_fragment!(path, max_age_days: @config.map_max_age_days, expected_commit: pipeline['sha'])
       end
 
       def download_fragments(job, dest_dir)

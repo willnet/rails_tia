@@ -58,7 +58,7 @@ RSpec.describe 'Fetching formatter fragments from GitLab' do
     end
   end
   # Configuration 1 in the README: each node merges its process fragments into one file at a fixed path.
-  [[false, 0], [true, 1]].each do |fail_one, expected_status|
+  [false, true].each do |fail_one|
     it "fetches a per-node map merged from formatter fragments (failing example: #{fail_one})" do
       Dir.mktmpdir do |root|
         FileUtils.mkdir_p(File.join(root, 'lib'))
@@ -88,9 +88,16 @@ RSpec.describe 'Fetching formatter fragments from GitLab' do
                           'rails_tia/formatter', '--format', 'RailsTia::Formatter', spec, chdir: root)
         end
         expect(Dir.glob(File.join(root, 'tmp/rails_tia/fragments/*.json*')).size).to eq(2)
-        merge_log, status = Open3.capture2e({ 'RAILS_TIA_REPORT_DIR' => nil }, RbConfig.ruby, '-I', lib,
+        merge_env = { 'CI_COMMIT_SHA' => 'node-sha', 'RAILS_TIA_REPORT_DIR' => nil }
+        merge_log, status = Open3.capture2e(merge_env, RbConfig.ruby, '-I', lib,
                                             File.expand_path('../../../exe/rails-tia', __dir__), 'map', 'merge',
                                             '--output', 'tmp/rails_tia/node-map.json.gz', chdir: root)
+        if fail_one
+          expect(status.exitstatus).to eq(1)
+          expect(merge_log).to include('stale map fragment')
+          expect(File.exist?(File.join(root, 'tmp/rails_tia/node-map.json.gz'))).to be(false)
+          next
+        end
         expect(status).to be_success, merge_log
 
         config = RailsTia::Configuration.load(root: root)
@@ -106,16 +113,11 @@ RSpec.describe 'Fetching formatter fragments from GitLab' do
                        File.binread(File.join(root, 'tmp/rails_tia/node-map.json.gz')))
         dest = File.join(root, 'download')
 
-        if expected_status.zero?
-          saved = nil
-          expect { saved = adapter.fetch_map_fragments(dest) }.to output(/Map source pipeline: 100/).to_stderr
-          map = RailsTia::Map.load(saved.fetch(0))
-          expect(map.commit_sha).to eq('node-sha')
-          expect(map.specs_for('lib/value.rb')).to contain_exactly('spec/a_spec.rb', 'spec/b_spec.rb')
-        else
-          expect { expect { adapter.fetch_map_fragments(dest) }.to raise_error(RailsTia::Map::FormatError, /stale/) }
-            .to output.to_stderr
-        end
+        saved = nil
+        expect { saved = adapter.fetch_map_fragments(dest) }.to output(/Map source pipeline: 100/).to_stderr
+        map = RailsTia::Map.load(saved.fetch(0))
+        expect(map.commit_sha).to eq('node-sha')
+        expect(map.specs_for('lib/value.rb')).to contain_exactly('spec/a_spec.rb', 'spec/b_spec.rb')
       end
     end
   end

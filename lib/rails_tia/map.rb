@@ -31,9 +31,10 @@ module RailsTia
       end
 
       # Merge fragments produced by parallel_tests processes and CI nodes.
-      def merge_files(paths, &on_fragment)
+      def merge_files(paths, **validation, &on_fragment)
         paths.reduce(new) do |merged, path|
           fragment = load(path, &on_fragment)
+          fragment.validate_fragment!(path, **validation) unless validation.empty?
           begin
             merged.merge!(fragment)
           rescue FormatError => e
@@ -106,6 +107,14 @@ module RailsTia
       @generated_at = [@generated_at, other.generated_at].compact.min
       @commit_sha ||= other.commit_sha
       self
+    end
+
+    def validate_fragment!(path, max_age_days:, expected_commit:)
+      raise FormatError, "Empty map fragment: #{path}" if empty?
+      raise FormatError, "Invalid or stale map fragment: #{path}" if stale?(max_age_days: max_age_days)
+      if expected_commit && commit_sha != expected_commit
+        raise FormatError, "Map fragment does not match the source commit: #{path}"
+      end
     end
 
     def mark_stale!

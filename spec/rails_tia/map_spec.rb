@@ -134,6 +134,33 @@ RSpec.describe RailsTia::Map do
       end
     end
 
+    [
+      ['empty spec list', true, 'current', false, /Empty map fragment/],
+      ['missing timestamp', false, 'current', true, /stale map fragment/],
+      ['missing commit', true, nil, true, /does not match the source commit/],
+      ['wrong commit', true, 'older', true, /does not match the source commit/],
+    ].each do |problem, dated, sha, has_specs, error|
+      it "preserves the previous GitLab node map when a fragment has a #{problem}" do
+        require 'rails_tia/cli'
+        Dir.mktmpdir do |root|
+          dir = File.join(root, 'fragments')
+          fragment(dir, 'a', commit_sha: 'current', generated_at: Time.now)
+          invalid = described_class.new(generated_at: dated ? Time.now : nil, commit_sha: sha)
+          invalid.add('spec/b_spec.rb', []) if has_specs
+          invalid.dump(File.join(dir, 'b.json.gz'))
+          output = File.join(root, 'node-map.json.gz')
+          File.write(output, 'previous map')
+          allow(ENV).to receive(:[]).and_call_original
+          allow(ENV).to receive(:[]).with('CI_COMMIT_SHA').and_return('current')
+          allow(ENV).to receive(:[]).with('RAILS_TIA_REPORT_DIR').and_return(File.join(root, 'reports'))
+
+          expect { expect(RailsTia::Cli.start(['map', 'merge', '--root', root, '--fragments', dir, '--output', output])).to eq(1) }
+            .to output(error).to_stderr
+          expect(File.read(output)).to eq('previous map')
+        end
+      end
+    end
+
     it 'makes map merge fail without writing a map' do
       require 'rails_tia/cli'
       Dir.mktmpdir do |root|

@@ -53,10 +53,10 @@ module RailsTia
       result
     end
 
-    def merge_map(fragments, path)
+    def merge_map(fragments, path, **validation)
       fragment_ids = []
       map = measure(:merge) do
-        Map.merge_files(fragments) { |json| fragment_ids << Digest::SHA256.hexdigest(json) }
+        Map.merge_files(fragments, **validation) { |json| fragment_ids << Digest::SHA256.hexdigest(json) }
       end
       json = nil
       measure(:write_map) { map.dump(path) { |serialized| json = serialized } }
