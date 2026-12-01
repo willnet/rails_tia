@@ -103,6 +103,8 @@ bundle exec rspec "${specs[@]}"
 
 For Minitest, use `bundle exec ruby bin/rails test "${specs[@]}"` on the last line. If you customize `full_run_token`, use a value your runner accepts as one argument, or handle it in your script. Paths containing newlines are unsupported.
 
+Set `RAILS_TIA_FORCE_FULL_RUN=1` (or `true`) to make `select` print `full_run_token` for every change, for example from a CI/CD variable to turn selection off without editing the pipeline. `0`, `false`, or an empty value leaves selection on. Any other value is an error.
+
 `select` sends its summary to standard error and writes metrics to `tmp/rails_tia/metrics.json` by default. Use `--metrics PATH` to change the output file or `--junit-dir DIR` to estimate time savings from JUnit timings.
 
 The metrics file contains these fields.
@@ -159,6 +161,8 @@ Set `ci.adapter` to `github_actions` so pull request jobs can fetch the map publ
 
 Periodically run the full suite on the same commit as a selection. Compare its JUnit results with the saved prediction to find failures the selection missed.
 
+A full run is also an audit opportunity. When a merge request runs the full suite because of a full-run rule or `RAILS_TIA_FORCE_FULL_RUN`, and the map is present and fresh, the selection report still records the specs the map would have selected. Audit against them with `--against prediction` (see [Run history](#run-history)). Before enabling selection, you can force full runs in merge requests and audit each one this way.
+
 ```bash
 bundle exec rails-tia audit --predicted specs.txt --junit tmp/junit
 ```
@@ -172,6 +176,23 @@ Run `bundle exec rails-tia doctor` to check configuration, test discovery, map f
 Set `RAILS_TIA_REPORT_DIR` (for example, `tmp/rails_tia/reports`) to record map generation timings, merge statistics, selection reasons, and audit results as JSON. Use a fresh directory per job outside `map.fragment_dir` and save it as a CI artifact or upload it to private storage, even when tests fail. The merge also saves the map under `maps/<map_id>.json.gz`.
 
 To link an audit to its prediction, replace `--predicted specs.txt` with `--selection-report PATH`, using the `select-<report_id>.json` file from the commit under test.
+
+```bash
+bundle exec rails-tia audit --selection-report history/select-<report_id>.json --junit tmp/junit --against prediction
+```
+
+The selection report contains the metrics fields and these fields.
+
+| Field | Meaning |
+| --- | --- |
+| `selected_specs` | Test files that run. A full run lists every discovered test file. |
+| `reason_code` | `not_merge_request`, `missing_map`, `stale_map`, `label`, `commit_message`, `changed_file_limit`, `path`, or `forced` for a full run, otherwise `null`. |
+| `forced` | Whether `RAILS_TIA_FORCE_FULL_RUN` forced a full run (`1` or `true`). `reason_code` reports another rule when one also applies. |
+| `prediction` | The map's selection ignoring full-run rules: `specs`, `spec_count`, `spec_ratio`, and `time_ratio` with `--junit-dir`. It matches `selected_specs` for a selection and is `null` when the map is missing or stale, outside merge requests, or when computing it failed. |
+| `prediction_error` | Why computing the prediction failed during a full run, otherwise `null`. The full run proceeds. |
+| `matches` | Per changed file, how many of the prediction's specs came from the map, static mappings, or the file itself. Present when `prediction` is present. |
+
+`--against selection` (the default) compares failures with `selected_specs`, so a full run never misses a failure. `--against prediction` compares them with `prediction.specs`. A report without a prediction makes the audit invalid.
 
 ## Tracking and limitations
 

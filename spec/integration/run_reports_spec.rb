@@ -14,6 +14,7 @@ RSpec.describe 'CI run reports' do
   let(:env) do
     {
       'RAILS_TIA_REPORT_DIR' => 'history', 'RAILS_TIA_CONFIG' => nil, 'RAILS_TIA_FRAGMENT_PATH' => nil,
+      'RAILS_TIA_FORCE_FULL_RUN' => nil,
       'GITHUB_SHA' => 'tested-sha', 'CI_COMMIT_SHA' => nil, 'GITHUB_RUN_ID' => '42',
       'GITHUB_RUN_ATTEMPT' => '2', 'CI_NODE_INDEX' => '3', 'TEST_ENV_NUMBER' => '2',
     }
@@ -121,6 +122,113 @@ RSpec.describe 'CI run reports' do
     expect(status.exitstatus).to eq(1)
     expect(stdout).to be_empty
     expect(records('select').size).to eq(2)
+  end
+
+  it 'records the prediction behind a forced full run and audits failures against it' do
+    FileUtils.mkdir_p(File.join(@root, 'spec'))
+    %w(spec/answer_spec.rb spec/other_spec.rb).each { |spec| File.write(File.join(@root, spec), '') }
+    RailsTia::Map.new(generated_at: Time.now).add('spec/answer_spec.rb', ['answer.rb'])
+      .add('spec/other_spec.rb', ['other.rb']).dump(File.join(@root, 'tmp/rails_tia/map.json.gz'))
+    File.write(File.join(@root, 'changes'), "answer.rb\n")
+
+    FileUtils.mkdir_p(File.join(@root, 'timings'))
+    File.write(File.join(@root, 'timings/all.xml'), '<testsuite><testcase file="spec/answer_spec.rb" time="1.0"/>' \
+                                                    '<testcase file="spec/other_spec.rb" time="3.0"/></testsuite>')
+    out, err, status = cli('select', '--changed-files-from', 'changes', '--junit-dir', 'timings',
+                           overrides: { 'RAILS_TIA_FORCE_FULL_RUN' => '1' })
+    expect(status).to be_success, err
+    expect(out).to eq("spec\n")
+    expect(err).to include('Full run forced by RAILS_TIA_FORCE_FULL_RUN', 'Prediction without full-run rules: 1 / 2 (50.0%)')
+    selection_path, selection = records('select').first
+    expect(selection).to include(
+      'full_run' => true, 'reason_code' => 'forced', 'forced' => true, 'selected_spec_count' => 2,
+      'selected_specs' => %w(spec/answer_spec.rb spec/other_spec.rb), 'prediction_error' => nil,
+      'time_ratio' => 1.0,
+      'prediction' => { 'specs' => ['spec/answer_spec.rb'], 'spec_count' => 1, 'spec_ratio' => 0.5, 'time_ratio' => 0.25 },
+    )
+    expect(selection.fetch('matches')).to eq(
+      'answer.rb' => { 'mapped_specs' => 1, 'static_specs' => 0, 'changed_spec' => false },
+    )
+    expect(JSON.parse(File.read(File.join(@root, 'tmp/rails_tia/metrics.json')))).not_to have_key('prediction')
+
+    xml = File.join(@root, 'shard.xml')
+    args = ['audit', '--junit', '.', '--selection-report', selection_path]
+    File.write(xml, '<testsuite><testcase file="spec/other_spec.rb"><failure/></testcase></testsuite>')
+    expect(cli(*args).last).to be_success
+    expect(cli(*args, '--against', 'selection').last).to be_success
+    _, err, status = cli(*args, '--against', 'prediction')
+    expect(status.exitstatus).to eq(1)
+    expect(err).to include('Prediction missed 1 failing specs', 'spec/other_spec.rb')
+    expect(records('audit').values).to include(
+      a_hash_including('against' => 'selection', 'full_run' => true, 'missed_specs' => []),
+      a_hash_including('against' => 'prediction', 'full_run' => false, 'valid' => true,
+                       'missed_specs' => ['spec/other_spec.rb']),
+    )
+    expect(records('audit').values.count { |row| row['against'] == 'selection' }).to eq(2)
+    File.write(xml, '<testsuite><testcase file="spec/answer_spec.rb"><failure/></testcase></testsuite>')
+    expect(cli(*args, '--against', 'prediction').last).to be_success
+    audit_count = records('audit').size
+    expect(cli(*args, '--against', 'everything').last.exitstatus).to eq(1)
+    expect(records('audit').size).to eq(audit_count)
+  end
+
+  it 'keeps a full run when the prediction cannot be computed and explains why audit cannot use it' do
+    # A brace alternative expands outside the project only at selection time.
+    project = File.join(@root, 'project')
+    FileUtils.mkdir_p(File.join(project, 'spec'))
+    File.write(File.join(project, 'spec/a_spec.rb'), '')
+    File.write(File.join(@root, 'outside_spec.rb'), '')
+    File.write(File.join(project, '.rails_tia.yml'), <<~YAML)
+      full_run:
+        paths: [Gemfile.lock]
+      static_mapping:
+        - source: 'Gemfile\\.lock'
+          test_glob: '{..,spec}/*_spec.rb'
+    YAML
+    RailsTia::Map.new(generated_at: Time.now).add('spec/a_spec.rb', ['a.rb'])
+      .dump(File.join(project, 'tmp/rails_tia/map.json.gz'))
+    File.write(File.join(project, 'changes'), "Gemfile.lock\n")
+    overrides = { 'RAILS_TIA_REPORT_DIR' => @reports }
+
+    out, err, status = cli('select', '--root', 'project', '--changed-files-from', 'project/changes', overrides: overrides)
+    expect(status).to be_success, err
+    expect(out).to eq("spec\n")
+    expect(err).to include('Cannot compute the prediction for a full run', 'Full-run path changed: Gemfile.lock')
+    selection_path, selection = records('select').first
+    expect(selection).to include('full_run' => true, 'reason_code' => 'path', 'prediction' => nil, 'matches' => nil)
+    expect(selection.fetch('prediction_error')).to start_with('RailsTia::StaticMapping::InvalidGlob:')
+
+    File.write(File.join(@root, 'shard.xml'), '<testsuite/>')
+    _, err, status = cli('audit', '--root', 'project', '--junit', '.', '--selection-report', selection_path,
+                         '--against', 'prediction', overrides: overrides)
+    expect(status.exitstatus).to eq(1)
+    expect(err).to include('Selection report has no prediction (reason_code: path, error: RailsTia::StaticMapping::InvalidGlob:')
+  end
+
+  it 'cannot audit against a prediction the selection report does not have' do
+    File.write(File.join(@root, 'changes'), "answer.rb\n")
+    expect(cli('select', '--changed-files-from', 'changes').last).to be_success
+    selection_path, selection = records('select').first
+    expect(selection).to include('reason_code' => 'missing_map', 'forced' => false, 'prediction' => nil)
+    File.write(File.join(@root, 'shard.xml'), '<testsuite/>')
+
+    _, err, status = cli('audit', '--junit', '.', '--selection-report', selection_path, '--against', 'prediction')
+    expect(status.exitstatus).to eq(1)
+    expect(err).to include('Selection report has no prediction (reason_code: missing_map)')
+    expect(records('audit').values.first).to include('against' => 'prediction', 'valid' => false, 'missed_specs' => nil)
+
+    File.write(File.join(@root, 'predicted.txt'), '')
+    _, err, status = cli('audit', '--junit', '.', '--predicted', 'predicted.txt', '--against', 'prediction')
+    expect(status.exitstatus).to eq(1)
+    expect(err).to include('--against prediction requires --selection-report')
+  end
+
+  it 'rejects an unrecognized force value without printing a selection' do
+    File.write(File.join(@root, 'changes'), "answer.rb\n")
+    out, err, status = cli('select', '--changed-files-from', 'changes', overrides: { 'RAILS_TIA_FORCE_FULL_RUN' => 'on' })
+    expect(status.exitstatus).to eq(1)
+    expect(out).to be_empty
+    expect(err).to include('RAILS_TIA_FORCE_FULL_RUN must be 1, true, 0, or false: "on"')
   end
 
   it 'audits full-run selection reports and rejects corrupt or mismatched predictions' do

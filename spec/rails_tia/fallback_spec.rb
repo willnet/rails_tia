@@ -83,4 +83,33 @@ RSpec.describe RailsTia::Fallback do
       expect(reason).to match(/and 3 more/)
     end
   end
+
+  describe '全実行の強制' do
+    it 'ほかのルールに当たらなければ forced を返す' do
+      expect(fallback.decision(context(force_full_run: true))).to match(['forced', /RAILS_TIA_FORCE_FULL_RUN/])
+    end
+
+    it 'ほかのルールに当たれば、そのルールの理由を優先する' do
+      expect(fallback.decision(context(force_full_run: true, labels: %w(pipeline:run-all-rspec))).first).to eq('label')
+      expect(fallback.decision(context(force_full_run: true, changed_files: %w(Gemfile.lock))).first).to eq('path')
+      expect(fallback.decision(context(force_full_run: true, merge_request: false)).first).to eq('not_merge_request')
+    end
+
+    it '環境変数の値を解釈する' do
+      expect(described_class.forced_by_env?({})).to be(false)
+      ['', '0', 'false', 'FALSE', ' 0 '].each do |value|
+        expect(described_class.forced_by_env?('RAILS_TIA_FORCE_FULL_RUN' => value)).to be(false)
+      end
+      ['1', 'true', 'TRUE', ' true '].each do |value|
+        expect(described_class.forced_by_env?('RAILS_TIA_FORCE_FULL_RUN' => value)).to be(true)
+      end
+    end
+
+    it '解釈できない値はエラーにする' do
+      %w(on yes 2).each do |value|
+        expect { described_class.forced_by_env?('RAILS_TIA_FORCE_FULL_RUN' => value) }
+          .to raise_error(described_class::InvalidForceValue, /must be 1, true, 0, or false/)
+      end
+    end
+  end
 end

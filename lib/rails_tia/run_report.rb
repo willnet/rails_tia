@@ -21,7 +21,8 @@ module RailsTia
       valid = data.is_a?(Hash) && data['schema_version'] == SCHEMA_VERSION && data['type'] == 'select' &&
         data['report_id'].is_a?(String) && !data['report_id'].empty? &&
         [true, false].include?(data['full_run']) &&
-        data['selected_specs'].is_a?(Array) && data['selected_specs'].all?(String)
+        data['selected_specs'].is_a?(Array) && data['selected_specs'].all?(String) &&
+        valid_prediction?(data['prediction'])
       raise Error, "Invalid selection report: #{path}" unless valid
 
       data
@@ -29,6 +30,11 @@ module RailsTia
       raise Error, "Invalid selection report: #{path}: #{e.message}"
     rescue SystemCallError, IOError => e
       raise Error, "Cannot read selection report #{path}: #{e.message}"
+    end
+
+    def self.valid_prediction?(prediction)
+      prediction.nil? ||
+        (prediction.is_a?(Hash) && prediction['specs'].is_a?(Array) && prediction['specs'].all?(String))
     end
 
     def initialize(type, directory)
