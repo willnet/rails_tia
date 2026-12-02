@@ -86,6 +86,7 @@ RSpec.describe RailsTia::Ci::Gitlab do
       allow(config).to receive(:gitlab_options).and_return(
         'map_ref' => 'master',
         'map_pipeline_source' => 'schedule',
+        'map_pipeline_candidates' => 10,
         'map_job_name' => 'rails_tia_map',
         'map_artifact_path' => 'tmp/rails_tia/fragments',
       )
@@ -98,7 +99,7 @@ RSpec.describe RailsTia::Ci::Gitlab do
         allow(http).to receive(:get_json)
           .with(a_string_including('/pipelines/100/jobs')).and_return(
             [
-              { 'id' => 1, 'name' => 'rails_tia_map', 'status' => 'success' },
+              { 'id' => 1, 'name' => 'rails_tia_map', 'status' => 'success', 'artifacts_file' => { 'filename' => 'artifacts.zip' } },
               { 'id' => 2, 'name' => 'rails_rubocop' },
             ],
             [],
