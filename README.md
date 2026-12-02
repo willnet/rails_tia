@@ -144,7 +144,7 @@ ci:
   adapter: gitlab
   gitlab:
     map_ref: main  # Defaults to master.
-    map_pipeline_source: schedule
+    map_pipeline_source: [push, schedule]  # A source or a list of sources.
     map_job_name: rspec-map
     map_artifact_path: tmp/rails_tia/node-map.json.gz
 ```
@@ -168,11 +168,13 @@ When `map_artifact_path` names a `.json` or `.json.gz` file without wildcards, `
 
 `map_artifact_path` can instead name a directory or a glob, such as the default `tmp/rails_tia/fragments`. `map fetch` then downloads each node's whole artifact archive and reads every matching fragment, which can transfer far more than the maps when the artifacts also contain logs or coverage.
 
-You can also add a job that runs after all nodes and only merges their fragments, as in the [GitHub Actions guide](docs/github-actions.md). Publish the fragment directory from each node with distinct fragment names, run `bundle exec rails-tia map merge` in a job with `needs: [rspec-map]`, publish `tmp/rails_tia/map.json.gz`, and set `map_job_name` to that job and `map_artifact_path` to `tmp/rails_tia/map.json.gz`. GitLab downloads the full artifacts of every needed job into the merge job, and rails_tia sees only the merge job, so it cannot check that every node's fragments reached the merge.
+You can also add a job that runs after all nodes and only merges their fragments, as in the [GitHub Actions guide](docs/github-actions.md). Publish the fragment directory from each node with distinct fragment names, run `bundle exec rails-tia map merge` in a job with `needs: [rspec-map]`, publish `tmp/rails_tia/map.json.gz`, and set `map_job_name` to that job and `map_artifact_path` to `tmp/rails_tia/map.json.gz`. GitLab downloads the full artifacts of every needed job into the merge job, and rails_tia sees only the merge job, so it cannot check that every node's fragments reached the merge. Keep the merge job's default `when: on_success` so it runs only after every node succeeded. A merge job that also runs after a failed node can publish an incomplete map that `map fetch` accepts.
 
 In GitLab CI, `map merge` checks every input before writing the node map. Each fragment must contain at least one test file, have a timestamp within `map.max_age_days`, and match `CI_COMMIT_SHA`. An empty worker fragment fails the merge even if another worker recorded tests. Outside GitLab CI, fragments with different recorded commits still fail the merge.
 
-In merge request jobs, run `bundle exec rails-tia map fetch` before selection. It merges fragments from the latest successful matching pipeline. If no pipeline matches, selection runs the full suite. Incomplete jobs, invalid or stale fragments, and API or download errors fail the fetch and preserve the existing map. Stop the job if fetching fails.
+In merge request jobs, run `bundle exec rails-tia map fetch` before selection. It checks up to `map_pipeline_candidates` (default 10) of the newest pipelines for the configured ref and sources, whatever their status, and uses the newest one whose map jobs all succeeded and whose maps are valid. A pipeline that was canceled or failed after its map jobs finished therefore still provides a map, which matters when new pushes often cancel running pipelines.
+
+`map fetch` skips a candidate and prints the reason on standard error when its map jobs are missing, incomplete, or not all successful, when their artifacts have expired or lack the configured file, when a job finished longer ago than `map.max_age_days`, or when a map is empty, corrupt, stale, or from another commit. If no candidate is usable, it removes the local map and succeeds, so selection runs the full suite with `reason_code` `missing_map`. Track that reason in the [run history](#run-history) to notice a map that is never usable, such as after a configuration mistake. Authentication failures, errors listing pipelines or jobs, HTTP errors other than 404 and 410 on artifact downloads, and transport errors fail the fetch and preserve the existing map. Stop the job if fetching fails.
 
 ### GitHub Actions
 

@@ -40,6 +40,7 @@ module RailsTia
         'gitlab' => {
           'map_ref' => 'master',
           'map_pipeline_source' => 'schedule',
+          'map_pipeline_candidates' => 10,
           'map_job_name' => nil,
           'map_artifact_path' => 'tmp/rails_tia/fragments',
         },
@@ -76,6 +77,8 @@ module RailsTia
         if gitlab.key?('map_artifact_path')
           @data.dig('ci', 'gitlab')['map_artifact_path'] = artifact_path(gitlab['map_artifact_path'])
         end
+        validate_pipeline_source!(gitlab['map_pipeline_source']) if gitlab.key?('map_pipeline_source')
+        validate_pipeline_candidates!(gitlab['map_pipeline_candidates']) if gitlab.key?('map_pipeline_candidates')
       end
       rails = raw['rails']
       if rails.is_a?(Hash) && rails.key?('form_allocations') && !rails.key?('object_allocations')
@@ -180,6 +183,20 @@ module RailsTia
       end
 
       path
+    end
+
+    def validate_pipeline_source!(value)
+      sources = value.is_a?(Array) ? value : [value]
+      return if !sources.empty? && sources.all? { |source| source.is_a?(String) && !source.empty? && source == source.strip }
+
+      raise Error, "ci.gitlab.map_pipeline_source must be a pipeline source or a non-empty list of sources: #{value.inspect}"
+    end
+
+    # GitLab returns at most 100 pipelines per page, and one page per source keeps fetching bounded.
+    def validate_pipeline_candidates!(value)
+      return if value.is_a?(Integer) && value.between?(1, 100)
+
+      raise Error, "ci.gitlab.map_pipeline_candidates must be an integer from 1 to 100: #{value.inspect}"
     end
 
     def dig(*keys) = @data.dig(*keys)

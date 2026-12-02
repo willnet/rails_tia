@@ -78,7 +78,7 @@ RSpec.describe 'GitLab API authentication' do
           Net::HTTPOK.new('1.1', '200', 'OK').tap { |ok| allow(ok).to receive(:body).and_return('[{"id":100}]') }
         when /\/jobs\?/
           Net::HTTPOK.new('1.1', '200', 'OK').tap do |ok|
-            allow(ok).to receive(:body).and_return('[{"id":1,"name":"rails_tia_map","status":"success"}]')
+            allow(ok).to receive(:body).and_return('[{"id":1,"name":"rails_tia_map","status":"success","artifacts_file":{"filename":"artifacts.zip"}}]')
           end
         else
           response_class.new('1.1', response_class == Net::HTTPUnauthorized ? '401' : '403', 'Denied')

@@ -108,7 +108,7 @@ RSpec.describe 'Fetching formatter fragments from GitLab' do
         allow(http).to receive(:get_json).with(a_string_including('/pipelines?'))
           .and_return([{ 'id' => 100, 'sha' => 'node-sha' }])
         allow(http).to receive(:get_json).with(a_string_including('/pipelines/100/jobs'))
-          .and_return([{ 'id' => 7, 'name' => 'map', 'status' => 'success' }])
+          .and_return([{ 'id' => 7, 'name' => 'map', 'status' => 'success', 'artifacts_file' => { 'filename' => 'artifacts.zip' } }])
         allow_download(http, '/projects/42/jobs/7/artifacts/tmp/rails_tia/node-map.json.gz',
                        File.binread(File.join(root, 'tmp/rails_tia/node-map.json.gz')))
         dest = File.join(root, 'download')

@@ -47,4 +47,25 @@ RSpec.describe RailsTia::Configuration do
         .to output(/\[rails_tia\] ci.gitlab.map_artifact_glob was renamed/).to_stderr
     end
   end
+
+  it 'accepts one GitLab pipeline source or a list and rejects empty values' do
+    gitlab = ->(options) { described_class.new({ 'ci' => { 'gitlab' => options } }).gitlab_options }
+
+    expect(gitlab.call({})).to include('map_pipeline_source' => 'schedule', 'map_pipeline_candidates' => 10)
+    expect(gitlab.call('map_pipeline_source' => %w(push schedule))).to include('map_pipeline_source' => %w(push schedule))
+    [nil, '', ' ', ' push', [], [''], ['push', nil], 3].each do |value|
+      expect { gitlab.call('map_pipeline_source' => value) }
+        .to raise_error(RailsTia::Error, /map_pipeline_source must be a pipeline source/)
+    end
+  end
+
+  it 'limits the number of GitLab pipeline candidates' do
+    candidates = ->(value) { described_class.new({ 'ci' => { 'gitlab' => { 'map_pipeline_candidates' => value } } }) }
+
+    expect(candidates.call(1).gitlab_options['map_pipeline_candidates']).to eq(1)
+    expect(candidates.call(100).gitlab_options['map_pipeline_candidates']).to eq(100)
+    [0, 101, -1, '10', 2.5, nil].each do |value|
+      expect { candidates.call(value) }.to raise_error(RailsTia::Error, /map_pipeline_candidates must be an integer from 1 to 100/)
+    end
+  end
 end

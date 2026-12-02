@@ -93,12 +93,13 @@ Attribution requires a line counter to advance. Calling a preloaded single-line 
 
 ### GitLab
 
-`map fetch` looks for the latest successful pipeline matching the configured ref and source. Set `RAILS_TIA_GITLAB_TOKEN` in CI as described in the [GitLab setup](../README.md#gitlab-ci).
+`map fetch` checks the newest pipelines matching the configured ref and sources, whatever their status, and uses the newest one whose map jobs all succeeded and whose maps are valid. See the [GitLab setup](../README.md#gitlab-ci) for the rules and for `RAILS_TIA_GITLAB_TOKEN`.
 
 | Key | Default | Purpose |
 | --- | --- | --- |
 | `ci.gitlab.map_ref` | `master` | Git ref that runs the map pipeline. Set to `main` for a pipeline on that branch. |
-| `ci.gitlab.map_pipeline_source` | `schedule` | GitLab pipeline source used for map generation, for example `schedule` or `push`. |
+| `ci.gitlab.map_pipeline_source` | `schedule` | GitLab pipeline source used for map generation, for example `schedule` or `push`, or a non-empty list such as `[push, schedule]`. Each source is listed separately and the pipelines are merged newest first. |
+| `ci.gitlab.map_pipeline_candidates` | `10` | Maximum number of the newest matching pipelines to check, from 1 to 100. Set to `1` to check only the newest pipeline of any status. If that pipeline's map jobs have not all succeeded, for example because it is still running, selection runs the full suite. |
 | `ci.gitlab.map_job_name` | `null` | Job name required for fetching. For numeric parallel jobs such as `rspec-map 1/4`, use the base name `rspec-map`. |
 | `ci.gitlab.map_artifact_path` | `tmp/rails_tia/fragments` | File, directory, or glob inside each job artifact used to locate `.json` or `.json.gz` fragments. A path without wildcards that ends in `.json` or `.json.gz` is downloaded on its own from each job. Any other value is a directory or glob, and the whole artifact archive is downloaded. The path must be relative and must not contain `.` or `..` segments. A leading `./` is ignored. Match the paths actually archived by the job. Omitting the key keeps the default artifact directory. Setting it to an empty value uses `map.fragment_dir`. The former name `map_artifact_glob` is rejected. |
 
