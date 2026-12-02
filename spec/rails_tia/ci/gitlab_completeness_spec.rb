@@ -177,6 +177,18 @@ RSpec.describe 'Completeness checks for GitLab map downloads' do
     expect_skipped(/Invalid artifacts archive for map/)
   end
 
+  it 'uses an older pipeline when the newest artifact ZIP is truncated' do
+    pipelines(pipeline(105), pipeline(100))
+    jobs([job(5)], pipeline_id: 105)
+    jobs([job(1)], pipeline_id: 100)
+    truncated = archive('map.json' => map_json(5)).byteslice(0...-1)
+    allow_download(@http, '/projects/42/jobs/5/artifacts', truncated)
+    allow_download(@http, '/projects/42/jobs/1/artifacts', archive('map.json' => map_json(1)))
+
+    expect { expect(fetch).to eq(0) }.to output(/Skipping map pipeline 105 .*Invalid artifacts archive.*Map source pipeline: 100/m).to_stderr
+    expect(RailsTia::Map.load(@config.map_path).specs).to contain_exactly('spec/1_spec.rb')
+  end
+
   [
     { 'edges' => [[1]] },
     { 'edges' => [[-1]] },

@@ -227,7 +227,7 @@ module RailsTia
       def download_archive(job, dest_dir)
         Dir.mktmpdir('archive-', dest_dir) do |spool|
           archive = http.download("/projects/#{project_id}/jobs/#{job['id']}/artifacts", File.join(spool, 'artifacts.zip'))
-          Zip::File.open(archive) do |zip|
+          with_artifact_zip(archive) do |zip|
             zip.entries.reject(&:directory?).select { |entry| fragment_entry?(entry.name) }.sort_by(&:name)
                .each_with_index.map do |entry, index|
               # Do not use archive entry paths as output paths; avoid collisions and path traversal.
@@ -243,6 +243,17 @@ module RailsTia
         raise Http::Error, "Cannot fetch artifacts for #{job['name']}: #{e.message}"
       rescue Zip::Error => e
         raise UnusablePipeline, "Invalid artifacts archive for #{job['name']}: #{e.message}"
+      end
+
+      def with_artifact_zip(path)
+        zip = Zip::File.open(path)
+      rescue NoMethodError, TypeError, ArgumentError => e
+        # Rubyzip can raise these while unpacking a truncated central directory.
+        raise Zip::Error, e.message
+      else
+        yield zip
+      ensure
+        zip&.close
       end
 
       def artifact_pattern
