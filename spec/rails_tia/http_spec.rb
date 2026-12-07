@@ -146,6 +146,14 @@ RSpec.describe RailsTia::Http do
     expect { http.get('/loop') }.to raise_error(described_class::Error, /more than 5 redirects/)
   end
 
+  [[Net::HTTPUnauthorized, '401'], [Net::HTTPForbidden, '403']].each do |response_class, code|
+    it "raises Denied for #{code}" do
+      stub_responses('https://gitlab.example.test/api/v4/pipelines' => -> { response_class.new('1.1', code, 'Denied') })
+
+      expect { http.get('/pipelines') }.to raise_error(described_class::Denied, /denied: #{code}/)
+    end
+  end
+
   it 'raises a distinct error for 410 Gone' do
     stub_responses('https://gitlab.example.test/api/v4/artifact' => -> { Net::HTTPGone.new('1.1', '410', 'Gone') })
 

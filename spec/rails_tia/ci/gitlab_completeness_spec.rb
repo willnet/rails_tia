@@ -248,14 +248,21 @@ RSpec.describe 'Completeness checks for GitLab map downloads' do
       end
     end
 
-    it 'fails the fetch and preserves the existing map on other HTTP errors' do
-      two_nodes
-      allow_download(@http, '/projects/42/jobs/1/artifacts/tmp/rails_tia/node-map.json.gz', map_json(1))
-      allow(@http).to receive(:download).with('/projects/42/jobs/2/artifacts/tmp/rails_tia/node-map.json.gz', anything)
-        .and_raise(RailsTia::Http::Error, 'GET failed: 403 Forbidden')
-      allow_any_instance_of(RailsTia::Cli).to receive(:warn).and_call_original
-      expect { expect_failure }
-        .to output(/Cannot fetch tmp\/rails_tia\/node-map.json.gz from artifacts of map 2\/2: GET failed: 403/).to_stderr
+    [
+      [RailsTia::Http::Denied, 'GET denied: 403 Forbidden', /GET denied: 403 Forbidden\. If GitLab rejected CI_JOB_TOKEN/],
+      [RailsTia::Http::Error, 'GET failed: 503 Service Unavailable', /GET failed: 503 Service Unavailable\z/],
+    ].each do |error, detail, message|
+      it "fails the fetch and preserves the existing map on #{detail}" do
+        two_nodes
+        allow_download(@http, '/projects/42/jobs/1/artifacts/tmp/rails_tia/node-map.json.gz', map_json(1))
+        allow(@http).to receive(:download).with('/projects/42/jobs/2/artifacts/tmp/rails_tia/node-map.json.gz', anything)
+          .and_raise(error, detail)
+        diagnostic = nil
+        allow_any_instance_of(RailsTia::Cli).to receive(:warn) { |_cli, text| diagnostic = text }
+        expect_failure
+        expect(diagnostic).to start_with('[rails_tia] Cannot fetch tmp/rails_tia/node-map.json.gz from artifacts of map 2/2: ')
+        expect(diagnostic).to match(message)
+      end
     end
 
     it 'skips a stale node map' do

@@ -1,23 +1,38 @@
 require 'fileutils'
+require 'open3'
 require 'time'
 require 'tmpdir'
 require 'zip'
 require 'rails_tia/http'
 require 'rails_tia/ci/base'
+require 'rails_tia/ci/git'
 
 module RailsTia
   module Ci
-    # GitLab CI adapter.
+    # GitLab CI adapter. Authenticates with the job's CI_JOB_TOKEN (GitLab 18.3 or later).
     #
-    # Do not use Git for changed files: shallow CI clones (GIT_DEPTH) may lack the common
-    # ancestor with the target branch, making git diff origin/master...HEAD unavailable.
-    # Fetch merge request diffs through the API instead.
+    # The job token cannot read merge request diffs, so changed files come from a two-commit
+    # git diff. A two-dot diff needs no common ancestor, so it works in shallow clones.
     class Gitlab < Base
       class AuthenticationError < StandardError; end
       # A candidate pipeline whose map cannot be used. Fetching moves on to an older candidate.
       class UnusablePipeline < StandardError; end
 
       PER_PAGE = 100
+
+      # The first variable with a value is the commit the merge request's changes start from.
+      # CI_MERGE_REQUEST_DIFF_BASE_SHA comes last: in merged results pipelines it also covers
+      # changes merged into the target branch by other merge requests.
+      DIFF_BASE_VARIABLES = %w(
+        CI_MERGE_REQUEST_PIPELINE_BASE_SHA
+        CI_MERGE_REQUEST_TARGET_BRANCH_SHA
+        CI_MERGE_REQUEST_DIFF_BASE_SHA
+      ).freeze
+
+      JOB_TOKEN_HINT = 'If GitLab rejected CI_JOB_TOKEN: listing pipelines and jobs with it needs GitLab 18.3 or later, ' \
+                       'and a project that limits its own job token with fine-grained permissions must allow ' \
+                       'READ_PIPELINES and READ_JOBS'.freeze
+      COMMIT_SHA = /\A(?:\h{40}|\h{64})\z/
 
       def self.available?
         !ENV['CI_API_V4_URL'].to_s.empty? && !ENV['CI_PROJECT_ID'].to_s.empty?
@@ -35,17 +50,14 @@ module RailsTia
         ENV['CI_COMMIT_MESSAGE']
       end
 
+      # --no-renames lists a rename as a deletion and an addition, so the old path's dependents are selected too.
       def changed_files
-        iid = ENV['CI_MERGE_REQUEST_IID']
-        return [] if iid.to_s.empty?
+        return [] unless merge_request?
 
-        paths = []
-        each_page("/projects/#{project_id}/merge_requests/#{iid}/diffs") do |diff|
-          # Include dependencies of the old path when a file is renamed or deleted.
-          paths << diff['new_path'] unless diff['deleted_file']
-          paths << diff['old_path']
-        end
-        paths.compact.uniq
+        base = diff_base_sha
+        head = ENV['CI_COMMIT_SHA'].to_s.empty? ? 'HEAD' : commit_sha!('CI_COMMIT_SHA')
+        fetch_commit(base)
+        git('diff', '--name-only', '--no-renames', '-z', base, head, '--').split("\0")
       end
 
       # Use the newest candidate pipeline whose map jobs all succeeded and whose maps validate.
@@ -91,15 +103,52 @@ module RailsTia
         )
       end
 
-      # A normal CI_JOB_TOKEN is insufficient for MR diffs and pipeline/job discovery.
       def auth_header
-        token = ENV['RAILS_TIA_GITLAB_TOKEN']
-        if token.to_s.empty?
-          raise AuthenticationError,
-                'GitLab API requires RAILS_TIA_GITLAB_TOKEN with read_api scope. CI_JOB_TOKEN alone does not support MR diffs or map discovery'
-        end
+        token = ENV['CI_JOB_TOKEN']
+        raise AuthenticationError, 'GitLab API access requires CI_JOB_TOKEN, which GitLab sets in CI jobs' if token.to_s.empty?
 
-        { 'PRIVATE-TOKEN' => token }
+        { 'JOB-TOKEN' => token }
+      end
+
+      def diff_base_sha
+        name = DIFF_BASE_VARIABLES.find { |variable| !ENV[variable].to_s.empty? }
+        raise RailsTia::Error, "Merge request pipeline sets none of #{DIFF_BASE_VARIABLES.join(', ')}" if name.nil?
+
+        commit_sha!(name)
+      end
+
+      # Only full SHAs reach git, so a value can never be read as an option or an ambiguous name.
+      def commit_sha!(name)
+        sha = ENV.fetch(name)
+        raise RailsTia::Error, "#{name} is not a full commit SHA: #{sha.inspect}" unless sha.match?(COMMIT_SHA)
+
+        sha
+      end
+
+      # Fetch only the base commit. --depth would turn a complete clone into a shallow one,
+      # so it is used only when the clone is already shallow.
+      def fetch_commit(sha)
+        return if git_succeeds?('cat-file', '-e', "#{sha}^{commit}")
+
+        depth = git('rev-parse', '--is-shallow-repository').strip == 'true' ? ['--depth=1'] : []
+        git('fetch', '--no-tags', '--quiet', *depth, 'origin', sha)
+      end
+
+      def git(*arguments)
+        stdout, stderr, status = Open3.capture3('git', *arguments, chdir: @config.root)
+        raise Git::CommandError, "Command failed: git #{arguments.join(' ')}: #{stderr.strip}" unless status.success?
+
+        stdout
+      end
+
+      def git_succeeds?(*arguments)
+        Open3.capture3('git', *arguments, chdir: @config.root).last.success?
+      end
+
+      def explain_job_token_error(context, statuses = [Http::Denied, Http::NotFound])
+        yield
+      rescue *statuses => e
+        raise Http::Error, "#{context}: #{e.message}. #{JOB_TOKEN_HINT}"
       end
 
       def each_page(path)
@@ -122,7 +171,7 @@ module RailsTia
         pipelines = Array(options.fetch('map_pipeline_source')).flat_map do |source|
           # Encode values so refs containing characters such as + or # are not altered.
           query = URI.encode_www_form(ref: options.fetch('map_ref'), source: source, per_page: limit)
-          http.get_json("/projects/#{project_id}/pipelines?#{query}")
+          explain_job_token_error('Cannot list map pipelines') { http.get_json("/projects/#{project_id}/pipelines?#{query}") }
         end
         pipelines.uniq { |pipeline| pipeline['id'] }.sort_by { |pipeline| -pipeline['id'].to_i }.first(limit)
       end
@@ -149,7 +198,10 @@ module RailsTia
 
       def pipeline_jobs(pipeline_id)
         jobs = []
-        each_page("/projects/#{project_id}/pipelines/#{pipeline_id}/jobs?include_retried=false") { |job| jobs << job }
+        # The pipeline listing already succeeded with the job token, so a 404 here is not about the version.
+        explain_job_token_error("Cannot list jobs of pipeline #{pipeline_id}", [Http::Denied]) do
+          each_page("/projects/#{project_id}/pipelines/#{pipeline_id}/jobs?include_retried=false") { |job| jobs << job }
+        end
         jobs
       end
 
@@ -218,6 +270,8 @@ module RailsTia
         http.download("/projects/#{project_id}/jobs/#{job['id']}/artifacts/#{encode_artifact_path(path)}", output)
       rescue Http::NotFound, Http::Gone => e
         raise UnusablePipeline, "#{path} not found in artifacts of #{job['name']}: #{e.message}"
+      rescue Http::Denied => e
+        raise Http::Error, "Cannot fetch #{path} from artifacts of #{job['name']}: #{e.message}. #{JOB_TOKEN_HINT}"
       rescue Http::Error => e
         raise Http::Error, "Cannot fetch #{path} from artifacts of #{job['name']}: #{e.message}"
       end
@@ -239,6 +293,8 @@ module RailsTia
         end
       rescue Http::NotFound, Http::Gone => e
         raise UnusablePipeline, "Artifacts of #{job['name']} are not available: #{e.message}"
+      rescue Http::Denied => e
+        raise Http::Error, "Cannot fetch artifacts for #{job['name']}: #{e.message}. #{JOB_TOKEN_HINT}"
       rescue Http::Error => e
         raise Http::Error, "Cannot fetch artifacts for #{job['name']}: #{e.message}"
       rescue Zip::Error => e

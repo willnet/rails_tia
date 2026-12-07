@@ -25,6 +25,8 @@ module RailsTia
     # Distinguish this from transient transport failures when deciding whether to stop fetching.
     class NotFound < Error; end
     class Gone < Error; end
+    # 401 or 403: the credentials were rejected or lack permission.
+    class Denied < Error; end
 
     def initialize(base_url:, headers: {})
       @base_url = base_url.to_s.chomp('/')
@@ -66,6 +68,9 @@ module RailsTia
     def check_response!(uri, response)
       raise NotFound, "GET #{uri} not found: #{response.code} #{response.message}" if response.is_a?(Net::HTTPNotFound)
       raise Gone, "GET #{uri} gone: #{response.code} #{response.message}" if response.is_a?(Net::HTTPGone)
+      if response.is_a?(Net::HTTPUnauthorized) || response.is_a?(Net::HTTPForbidden)
+        raise Denied, "GET #{uri} denied: #{response.code} #{response.message}"
+      end
       raise Error, "GET #{uri} failed: #{response.code} #{response.message}" unless response.is_a?(Net::HTTPSuccess)
     end
 

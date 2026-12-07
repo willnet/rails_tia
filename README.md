@@ -135,7 +135,11 @@ When using CI event data, the GitLab and GitHub Actions adapters select individu
 
 ### GitLab CI
 
-Store a personal, project, or group access token in the masked CI/CD variable `RAILS_TIA_GITLAB_TOKEN`. Make it available to merge request jobs. The adapter targets GitLab 17+ and requires `read_api` access to merge requests, pipelines, and job artifacts.
+The adapter targets GitLab 18.3 or later and needs no access token. It authenticates with the `CI_JOB_TOKEN` that GitLab gives every job, which can list the project's pipelines and jobs from GitLab 18.3 and download job artifacts. If the project limits its own job token with [fine-grained permissions](https://docs.gitlab.com/ci/jobs/fine_grained_permissions/), allow `READ_PIPELINES` and `READ_JOBS`. The `RAILS_TIA_GITLAB_TOKEN` variable is no longer read.
+
+The job token cannot read merge request diffs, so `select` gets changed files from Git. It compares `CI_COMMIT_SHA` with the first of `CI_MERGE_REQUEST_PIPELINE_BASE_SHA`, `CI_MERGE_REQUEST_TARGET_BRANCH_SHA`, and `CI_MERGE_REQUEST_DIFF_BASE_SHA` that has a value. In merged results pipelines, this excludes changes that other merge requests merged into the target branch. If the base commit is missing from the clone, `select` fetches it from `origin`. In a shallow clone (`GIT_DEPTH`) it fetches that commit alone, and the clone stays shallow. Run `select` in a job whose image has `git` and whose repository is checked out, not with `GIT_STRATEGY: none` or `empty`. If the job runs as a user other than the checkout's owner, add the build directory to Git's `safe.directory`. A rename counts as a change to both its old and new paths, and deleted paths are included.
+
+Merge request pipelines that run in a fork project are unsupported. rails_tia looks for map pipelines in the project that runs the pipeline, and the fork's job token cannot read the parent project. Run merge request pipelines from forks in the parent project instead.
 
 Configure the map pipeline in `.rails_tia.yml`.
 
@@ -174,7 +178,7 @@ In GitLab CI, `map merge` checks every input before writing the node map. Each f
 
 In merge request jobs, run `bundle exec rails-tia map fetch` before selection. It checks up to `map_pipeline_candidates` (default 10) of the newest pipelines for the configured ref and sources, whatever their status, and uses the newest one whose map jobs all succeeded and whose maps are valid. A pipeline that was canceled or failed after its map jobs finished therefore still provides a map, which matters when new pushes often cancel running pipelines.
 
-`map fetch` skips a candidate and prints the reason on standard error when its map jobs are missing, incomplete, or not all successful, when their artifacts have expired or lack the configured file, when a job finished longer ago than `map.max_age_days`, or when a map is empty, corrupt, stale, or from another commit. If no candidate is usable, it removes the local map and succeeds, so selection runs the full suite with `reason_code` `missing_map`. Track that reason in the [run history](#run-history) to notice a map that is never usable, such as after a configuration mistake. Authentication failures, errors listing pipelines or jobs, HTTP errors other than 404 and 410 on artifact downloads, and transport errors fail the fetch and preserve the existing map. Stop the job if fetching fails.
+`map fetch` skips a candidate and prints the reason on standard error when its map jobs are missing, incomplete, or not all successful, when their artifacts have expired or lack the configured file, when a job finished longer ago than `map.max_age_days`, or when a map is empty, corrupt, stale, or from another commit. If no candidate is usable, it removes the local map and succeeds, so selection runs the full suite with `reason_code` `missing_map`. Track that reason in the [run history](#run-history) to notice a map that is never usable, such as after a configuration mistake. Authentication failures, errors listing pipelines or jobs, HTTP errors other than 404 and 410 on artifact downloads, and transport errors fail the fetch and preserve the existing map. When GitLab rejects the job token, the message names the GitLab version and the permissions it needs. Stop the job if fetching fails.
 
 ### GitHub Actions
 

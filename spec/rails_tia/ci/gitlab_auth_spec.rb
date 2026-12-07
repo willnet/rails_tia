@@ -3,13 +3,16 @@ require 'rails_tia/cli'
 RSpec.describe 'GitLab API authentication' do
   around do |example|
     values = { 'CI_API_V4_URL' => 'https://gitlab.example.test/api/v4', 'CI_PROJECT_ID' => '42',
-               'CI_MERGE_REQUEST_IID' => '7', 'CI_PIPELINE_SOURCE' => 'merge_request_event',
-               'CI_JOB_TOKEN' => 'secret-job-token', 'RAILS_TIA_GITLAB_TOKEN' => 'secret-api-token' }
+               'CI_PIPELINE_SOURCE' => 'merge_request_event', 'CI_JOB_TOKEN' => 'secret-job-token',
+               'RAILS_TIA_GITLAB_TOKEN' => 'leftover-api-token' }
     original = values.keys.to_h { |key| [key, ENV[key]] }
     values.each { |key, value| ENV[key] = value }
     with_project(['spec/a_spec.rb']) do |root|
       @root = root
       File.write(File.join(root, '.rails_tia.yml'), "ci:\n  adapter: gitlab\n  gitlab:\n    map_job_name: rails_tia_map\n")
+      @config = RailsTia::Configuration.load(root: @root)
+      RailsTia::Map.new.add('spec/a_spec.rb', ['lib/a.rb']).dump(@config.map_path)
+      @original_map = File.binread(@config.map_path)
       example.run
     end
   ensure
@@ -20,77 +23,85 @@ RSpec.describe 'GitLab API authentication' do
     RailsTia::Cli.start([*arguments, '--root', @root])
   end
 
-  it 'identifies the required variable and permissions without making a request when only JOB-TOKEN is available' do
-    ENV.delete('RAILS_TIA_GITLAB_TOKEN')
-    expect(Net::HTTP).not_to receive(:start)
-    expect { expect(cli('select')).to eq(1) }
-      .to output(/RAILS_TIA_GITLAB_TOKEN.*read_api/).to_stderr
+  def ok(body)
+    Net::HTTPOK.new('1.1', '200', 'OK').tap { |response| allow(response).to receive(:body).and_return(body) }
   end
 
-  it 'requires an API token for map fetch and preserves the existing map' do
-    ENV['RAILS_TIA_GITLAB_TOKEN'] = ''
-    config = RailsTia::Configuration.load(root: @root)
-    map = RailsTia::Map.new(generated_at: Time.now).add('spec/a_spec.rb', ['lib/a.rb'])
-    map.dump(config.map_path)
-    original = File.binread(config.map_path)
-    expect(Net::HTTP).not_to receive(:start)
-    expect { expect(cli('map', 'fetch')).to eq(1) }.to output(/read_api/).to_stderr
-    expect(File.binread(config.map_path)).to eq(original)
-  end
-
-  it 'sets PRIVATE-TOKEN on merge request diff requests' do
-    response = Net::HTTPOK.new('1.1', '200', 'OK')
-    allow(response).to receive(:body).and_return('[{"old_path":"lib/a.rb","new_path":"lib/b.rb"}]')
-    connection = instance_double(Net::HTTP)
-    expect(Net::HTTP).to receive(:start).and_yield(connection)
-    expect(connection).to receive(:request) do |request|
-      expect(request['PRIVATE-TOKEN']).to eq('secret-api-token')
-      expect(request['JOB-TOKEN']).to be_nil
-      expect(request.path).to include('/projects/42/merge_requests/7/diffs')
-      response
+  # Answer by request path, record each request, and pass the response to a block like Net::HTTP#request.
+  def stub_gitlab(&respond)
+    requests = []
+    connection = instance_double(Net::HTTP, 'ignore_eof=': false)
+    allow(Net::HTTP).to receive(:start).and_yield(connection)
+    allow(connection).to receive(:request) do |request, &block|
+      requests << request
+      respond.call(request.path).tap { |response| block&.call(response) }
     end
-    adapter = RailsTia::Ci::Gitlab.new(RailsTia::Configuration.load(root: @root))
-    expect(adapter.changed_files).to contain_exactly('lib/a.rb', 'lib/b.rb')
+    requests
   end
 
-  [['401', Net::HTTPUnauthorized], ['403', Net::HTTPForbidden], ['404', Net::HTTPNotFound]].each do |code, response_class|
-    it "exits with a nonzero status for #{response_class} without disclosing the token" do
-      response = response_class.new('1.1', code, 'Denied')
-      connection = instance_double(Net::HTTP, request: response)
-      allow(Net::HTTP).to receive(:start).and_yield(connection)
-      diagnostic = nil
-      allow_any_instance_of(RailsTia::Cli).to receive(:warn) { |_cli, message| diagnostic = message }
-      expect { expect(cli('select')).to eq(1) }.to output('').to_stdout
-      expect(diagnostic).to include(code)
-      expect(diagnostic).not_to include('secret-api-token', 'secret-job-token')
+  def denied(code)
+    (code == '401' ? Net::HTTPUnauthorized : Net::HTTPForbidden).new('1.1', code, 'Denied')
+  end
+
+  it 'sends only the job token and ignores a leftover RAILS_TIA_GITLAB_TOKEN' do
+    requests = stub_gitlab { ok('[]') }
+
+    expect { expect(cli('map', 'fetch')).to eq(0) }.to output(/No map-generation pipeline found/).to_stderr
+    expect(requests).not_to be_empty
+    expect(requests.map { |request| request['JOB-TOKEN'] }).to all(eq('secret-job-token'))
+    expect(requests.map { |request| request['PRIVATE-TOKEN'] }).to all(be_nil)
+  end
+
+  it 'requires CI_JOB_TOKEN for map fetch and preserves the existing map' do
+    ENV.delete('CI_JOB_TOKEN')
+    expect(Net::HTTP).not_to receive(:start)
+
+    expect { expect(cli('map', 'fetch')).to eq(1) }.to output(/requires CI_JOB_TOKEN/).to_stderr
+    expect(File.binread(@config.map_path)).to eq(@original_map)
+  end
+
+  [['401', /denied: 401/], ['403', /denied: 403/], ['404', /not found: 404/]].each do |code, status|
+    it "explains the GitLab version and permissions when listing pipelines returns #{code}" do
+      stub_gitlab { code == '404' ? Net::HTTPNotFound.new('1.1', '404', 'Not Found') : denied(code) }
+
+      expect { expect(cli('map', 'fetch')).to eq(1) }
+        .to output(a_string_matching(status).and(a_string_including('GitLab 18.3', 'READ_PIPELINES and READ_JOBS'))).to_stderr
+      expect(File.binread(@config.map_path)).to eq(@original_map)
     end
   end
-  [Net::HTTPUnauthorized, Net::HTTPForbidden].each do |response_class|
-    it "reports #{response_class} when fetching artifacts and preserves the existing map" do
-      config = RailsTia::Configuration.load(root: @root)
-      RailsTia::Map.new.add('spec/a_spec.rb', ['lib/a.rb']).dump(config.map_path)
-      original = File.binread(config.map_path)
-      connection = instance_double(Net::HTTP, 'ignore_eof=': false)
-      allow(Net::HTTP).to receive(:start).and_yield(connection)
-      respond = lambda do |path|
-        case path
-        when /\/pipelines\?/
-          Net::HTTPOK.new('1.1', '200', 'OK').tap { |ok| allow(ok).to receive(:body).and_return('[{"id":100}]') }
-        when /\/jobs\?/
-          Net::HTTPOK.new('1.1', '200', 'OK').tap do |ok|
-            allow(ok).to receive(:body).and_return('[{"id":1,"name":"rails_tia_map","status":"success","artifacts_file":{"filename":"artifacts.zip"}}]')
-          end
-        else
-          response_class.new('1.1', response_class == Net::HTTPUnauthorized ? '401' : '403', 'Denied')
+
+  it 'explains the job token permissions when listing jobs is denied' do
+    stub_gitlab { |path| path.include?('/pipelines?') ? ok('[{"id":100}]') : denied('403') }
+
+    expect { expect(cli('map', 'fetch')).to eq(1) }
+      .to output(a_string_including('Cannot list jobs of pipeline 100', 'READ_PIPELINES and READ_JOBS')).to_stderr
+    expect(File.binread(@config.map_path)).to eq(@original_map)
+  end
+
+  %w(401 403).each do |code|
+    it "explains the job token permissions when an artifact download returns #{code}" do
+      jobs = '[{"id":1,"name":"rails_tia_map","status":"success","artifacts_file":{"filename":"artifacts.zip"}}]'
+      stub_gitlab do |path|
+        if path.include?('/pipelines?') then ok('[{"id":100}]')
+        elsif path.include?('/jobs?') then ok(jobs)
+        else denied(code)
         end
       end
-      # Like Net::HTTP#request, pass the response to a block when one is given.
-      allow(connection).to receive(:request) do |request, &block|
-        respond.call(request.path).tap { |response| block&.call(response) }
-      end
-      expect { expect(cli('map', 'fetch')).to eq(1) }.to output(/Denied/).to_stderr
-      expect(File.binread(config.map_path)).to eq(original)
+
+      expect { expect(cli('map', 'fetch')).to eq(1) }
+        .to output(a_string_including("Cannot fetch artifacts for rails_tia_map: GET https://gitlab.example.test/api/v4/projects/42/jobs/1/artifacts denied: #{code}",
+                                      'GitLab 18.3')).to_stderr
+      expect(File.binread(@config.map_path)).to eq(@original_map)
     end
   end
 
+  it 'does not disclose the job token in diagnostics' do
+    stub_gitlab { denied('401') }
+    diagnostic = nil
+    allow_any_instance_of(RailsTia::Cli).to receive(:warn) { |_cli, message| diagnostic = message }
+
+    expect(cli('map', 'fetch')).to eq(1)
+    expect(diagnostic).to include('401')
+    expect(diagnostic).not_to include('secret-job-token', 'leftover-api-token')
+  end
 end
