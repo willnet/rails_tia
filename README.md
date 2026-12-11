@@ -82,7 +82,7 @@ After a successful run, gather the fragments from every node and process in `map
 bundle exec rails-tia map merge
 ```
 
-Fragment names use `CI_NODE_INDEX` and `TEST_ENV_NUMBER` when set. To customize paths, set `RAILS_TIA_FRAGMENT_PATH` per worker or pass `--fragments DIR` and `--output PATH` to `map merge`. A failed test or hook marks the map stale and triggers a full run at selection.
+Fragment names use `CI_NODE_INDEX` and `TEST_ENV_NUMBER` when set. To customize paths, set `RAILS_TIA_FRAGMENT_PATH` per worker or pass `--fragments DIR` and `--output PATH` to `map merge`. Fragments recorded at different commits fail the merge. A failed test or hook marks the map stale and triggers a full run at selection.
 
 ## Select and run tests
 
@@ -131,58 +131,10 @@ bundle exec rails-tia select --changed-files-from changed-files.txt
 
 ## CI integration
 
-When using CI event data, the GitLab and GitHub Actions adapters select individual tests only for `merge_request_event` and `pull_request`, respectively. Other events trigger a full run.
+When the GitLab or GitHub Actions adapter supplies the changed files, selection runs individual tests only for `merge_request_event` and `pull_request` events, respectively. Other events trigger a full run. `--changed-files-from` and the Git adapter select tests regardless of the event. Each guide covers publishing the map from a full-suite job and fetching it before selection.
 
-### GitLab CI
-
-The adapter targets GitLab 18.3 or later and needs no access token. It authenticates with the `CI_JOB_TOKEN` that GitLab gives every job, which can list the project's pipelines and jobs from GitLab 18.3 and download job artifacts. If the project limits its own job token with [fine-grained permissions](https://docs.gitlab.com/ci/jobs/fine_grained_permissions/), allow `READ_PIPELINES` and `READ_JOBS`. The `RAILS_TIA_GITLAB_TOKEN` variable is no longer read.
-
-The job token cannot read merge request diffs, so `select` gets changed files from Git. It compares `CI_COMMIT_SHA` with the first of `CI_MERGE_REQUEST_PIPELINE_BASE_SHA`, `CI_MERGE_REQUEST_TARGET_BRANCH_SHA`, and `CI_MERGE_REQUEST_DIFF_BASE_SHA` that has a value. In merged results pipelines, this excludes changes that other merge requests merged into the target branch. If the base commit is missing from the clone, `select` fetches it from `origin`. In a shallow clone (`GIT_DEPTH`) it fetches that commit alone, and the clone stays shallow. Run `select` in a job whose image has `git` and whose repository is checked out, not with `GIT_STRATEGY: none` or `empty`. If the job runs as a user other than the checkout's owner, add the build directory to Git's `safe.directory`. A rename counts as a change to both its old and new paths, and deleted paths are included.
-
-Merge request pipelines that run in a fork project are unsupported. rails_tia looks for map pipelines in the project that runs the pipeline, and the fork's job token cannot read the parent project. Run merge request pipelines from forks in the parent project instead.
-
-Configure the map pipeline in `.rails_tia.yml`.
-
-```yaml
-ci:
-  adapter: gitlab
-  gitlab:
-    map_ref: main  # Defaults to master.
-    map_pipeline_source: [push, schedule]  # A source or a list of sources.
-    map_job_name: rspec-map
-    map_artifact_path: tmp/rails_tia/node-map.json.gz
-```
-
-In the map job, run the full suite with coverage, then merge the fragments of that job's processes into one file at a fixed path and publish it. Use a single job or GitLab's numeric parallel jobs (e.g. `rspec-map 1/4`).
-
-```yaml
-rspec-map:
-  parallel: 4
-  script:
-    # Run this node's share of the suite with the rails_tia formatter, using your existing split.
-    - bundle exec ruby -rrails_tia/boot -S rspec --require rails_tia/formatter --format RailsTia::Formatter ...
-    - bundle exec rails-tia map merge --output tmp/rails_tia/node-map.json.gz
-  artifacts:
-    paths:
-      - tmp/rails_tia/node-map.json.gz
-      # Logs, coverage, and other reports can stay in the same artifacts.
-```
-
-When `map_artifact_path` names a `.json` or `.json.gz` file without wildcards, `map fetch` asks GitLab for that file alone from each node, so logs and coverage in the same artifacts are not downloaded. It still checks that every node succeeded and that each node's map is valid, fresh, and from the pipeline's commit.
-
-`map_artifact_path` can instead name a directory or a glob, such as the default `tmp/rails_tia/fragments`. `map fetch` then downloads each node's whole artifact archive and reads every matching fragment, which can transfer far more than the maps when the artifacts also contain logs or coverage.
-
-You can also add a job that runs after all nodes and only merges their fragments, as in the [GitHub Actions guide](docs/github-actions.md). Publish the fragment directory from each node with distinct fragment names, run `bundle exec rails-tia map merge` in a job with `needs: [rspec-map]`, publish `tmp/rails_tia/map.json.gz`, and set `map_job_name` to that job and `map_artifact_path` to `tmp/rails_tia/map.json.gz`. GitLab downloads the full artifacts of every needed job into the merge job, and rails_tia sees only the merge job, so it cannot check that every node's fragments reached the merge. Keep the merge job's default `when: on_success` so it runs only after every node succeeded. A merge job that also runs after a failed node can publish an incomplete map that `map fetch` accepts.
-
-In GitLab CI, `map merge` checks every input before writing the node map. Each fragment must contain at least one test file, have a timestamp within `map.max_age_days`, and match `CI_COMMIT_SHA`. An empty worker fragment fails the merge even if another worker recorded tests. Outside GitLab CI, fragments with different recorded commits still fail the merge.
-
-In merge request jobs, run `bundle exec rails-tia map fetch` before selection. It checks up to `map_pipeline_candidates` (default 10) of the newest pipelines for the configured ref and sources, whatever their status, and uses the newest one whose map jobs all succeeded and whose maps are valid. A pipeline that was canceled or failed after its map jobs finished therefore still provides a map, which matters when new pushes often cancel running pipelines.
-
-`map fetch` skips a candidate and prints the reason on standard error when its map jobs are missing, incomplete, or not all successful, when their artifacts have expired or lack the configured file, when a job finished longer ago than `map.max_age_days`, or when a map is empty, corrupt, stale, or from another commit. If no candidate is usable, it removes the local map and succeeds, so selection runs the full suite with `reason_code` `missing_map`. Track that reason in the [run history](#run-history) to notice a map that is never usable, such as after a configuration mistake. Authentication failures, errors listing pipelines or jobs, HTTP errors other than 404 and 410 on artifact downloads, and transport errors fail the fetch and preserve the existing map. When GitLab rejects the job token, the message names the GitLab version and the permissions it needs. Stop the job if fetching fails.
-
-### GitHub Actions
-
-Set `ci.adapter` to `github_actions` so pull request jobs can fetch the map published by your full-suite workflow. The [GitHub Actions guide](docs/github-actions.md) includes a complete RSpec workflow and a matrix example for parallel collection.
+- [GitLab CI](docs/gitlab-ci.md)
+- [GitHub Actions](docs/github-actions.md)
 
 ## Audit and diagnostics
 
