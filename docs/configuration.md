@@ -93,7 +93,7 @@ Attribution requires a line counter to advance. Calling a preloaded single-line 
 
 ### GitLab
 
-`map fetch` checks the newest pipelines matching the configured ref and sources, whatever their status, and uses the newest one whose map jobs all succeeded and whose maps are valid. See the [GitLab setup](../README.md#gitlab-ci) for the rules and for authentication with `CI_JOB_TOKEN`, which requires GitLab 18.3 or later.
+`map fetch` checks the newest pipelines matching the configured ref and sources, whatever their status, and uses the newest one whose map jobs all succeeded and whose maps are valid. See the [GitLab CI guide](gitlab-ci.md) for the rules and for authentication with `CI_JOB_TOKEN`, which requires GitLab 18.3 or later.
 
 | Key | Default | Purpose |
 | --- | --- | --- |
