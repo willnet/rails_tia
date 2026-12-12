@@ -72,4 +72,40 @@ RSpec.describe 'JUnit input validation for audits' do
       expect(report.validation_errors.size).to eq(1)
     end
   end
+
+  def audit_with(root, *options)
+    junit = File.join(root, 'junit')
+    FileUtils.mkdir_p(junit)
+    File.write(File.join(junit, 'shard.xml'), '<testsuite><testcase file="spec/a_spec.rb"><failure/></testcase></testsuite>')
+    File.write(File.join(root, 'predicted.txt'), '')
+    RailsTia::Cli.start(['audit', '--root', root, '--junit', junit, '--predicted', File.join(root, 'predicted.txt'),
+                         *options])
+  end
+
+  {
+    'a missing directory' => nil,
+    'a directory with no XML files' => {},
+    'a malformed XML file' => { 'a.xml' => '<testsuite>' },
+    'a failing test case with no file attribute' => { 'a.xml' => '<testsuite><testcase><failure/></testcase></testsuite>' },
+  }.each do |name, files|
+    it "cannot validate the audit with a baseline JUnit of #{name}" do
+      Dir.mktmpdir do |root|
+        baseline = File.join(root, 'baseline')
+        FileUtils.mkdir_p(baseline) if files
+        files&.each { |path, xml| File.write(File.join(baseline, path), xml) }
+
+        expect { expect(audit_with(root, '--baseline-junit', baseline)).to eq(1) }
+          .to output(/Cannot validate audit:\n  - Baseline JUnit: /).to_stderr
+      end
+    end
+  end
+
+  it 'fails when an ignore file cannot be read' do
+    Dir.mktmpdir do |root|
+      [File.join(root, 'missing.txt'), root].each do |path|
+        expect { expect(audit_with(root, '--ignore', path)).to eq(1) }
+          .to output(/Cannot read ignore file: .*#{Regexp.escape(File.basename(path))}/).to_stderr
+      end
+    end
+  end
 end

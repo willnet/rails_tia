@@ -129,9 +129,11 @@ To supply project-relative paths yourself, pass a newline-delimited file or use 
 bundle exec rails-tia select --changed-files-from changed-files.txt
 ```
 
+To use the files changed between a commit and the checkout, pass `--base REV`, for example to reproduce a selection when [auditing a failed full run](#audit-a-failed-full-run). `select` compares the two commits directly (`git diff REV HEAD`), so it needs no common ancestor. Any revision that resolves locally works, such as `HEAD~3` or a tag. A full commit SHA missing from the clone is fetched from `origin`, and a shallow clone stays shallow. `--base` cannot be combined with `--changed-files-from`.
+
 ## CI integration
 
-When the GitLab or GitHub Actions adapter supplies the changed files, selection runs individual tests only for `merge_request_event` and `pull_request` events, respectively. Other events trigger a full run. `--changed-files-from` and the Git adapter select tests regardless of the event. Each guide covers publishing the map from a full-suite job and fetching it before selection.
+When the GitLab or GitHub Actions adapter supplies the changed files, selection runs individual tests only for `merge_request_event` and `pull_request` events, respectively. Other events trigger a full run. `--changed-files-from`, `--base`, and the Git adapter select tests regardless of the event. Each guide covers publishing the map from a full-suite job and fetching it before selection.
 
 - [GitLab CI](docs/gitlab-ci.md)
 - [GitHub Actions](docs/github-actions.md)
@@ -149,6 +151,26 @@ bundle exec rails-tia audit --predicted specs.txt --junit tmp/junit
 Collect XML from every shard, including failed jobs, in a fresh directory. Each failing testcase needs a project-relative `file` attribute. Pass `--expect-junit FILE` once per expected XML file, relative to that directory, to detect missing shards. Audit exits with status 1 for a missed failure or invalid input.
 
 Run `bundle exec rails-tia doctor` to check configuration, test discovery, map freshness, the CI adapter, and static mappings.
+
+### Audit a failed full run
+
+When a full run on the default branch fails, check whether selection would have run the failing tests. Reproduce the selection from the changes since the previous full run, then audit the failed run against its prediction. Use a fresh report directory so the glob matches one selection report.
+
+```bash
+export RAILS_TIA_REPORT_DIR=tmp/rails_tia/reports
+bundle exec rails-tia select --base "$PREVIOUS_FULL_RUN_SHA" > /dev/null
+bundle exec rails-tia audit --selection-report tmp/rails_tia/reports/select-*.json --against prediction \
+  --junit tmp/junit --baseline-junit tmp/previous-junit --ignore .rails_tia_flaky
+```
+
+The changes since the previous full run often trigger a full-run rule, so audit against the prediction rather than the selection. Provide the previous full run's commit and JUnit XML yourself. rails_tia does not look them up.
+
+- `--baseline-junit DIR` reads JUnit XML from the previous full run. An unpredicted failing test file is not a missed failure when each of its failing testcases, identified by `classname` and `name`, also failed there. A new failure in a file that already failed is still missed, and so are a renamed example and a testcase without a name. Invalid baseline XML makes the audit invalid. `--expect-junit` applies only to `--junit`.
+- `--ignore FILE` excludes known flaky tests. Write one project-relative path or glob per line, matched like `full_run.paths`. Blank lines and lines starting with `#` are skipped. Repeat the option to read several files.
+
+The summary counts the excluded test files, and the [audit report](#run-history) lists them apart from missed failures.
+
+The base must be an ancestor of `HEAD`. Otherwise its own changes count as changed files and widen the prediction, which can hide a miss. Use a map from the base commit or earlier. A map from the failed commit or a later one already includes the dependencies the changes added. With GitLab, see [Auditing a failed full run](docs/gitlab-ci.md#auditing-a-failed-full-run) for which map `map fetch` chooses. Map age counts from the time of the audit, so a map older than `map.max_age_days` leaves no prediction, and the audit is invalid. To audit an old base, pass a configuration with a larger `map.max_age_days` through `--config` to `map fetch` and `select`.
 
 ### Run history
 
@@ -170,8 +192,19 @@ The selection report contains the metrics fields and these fields.
 | `prediction` | The map's selection ignoring full-run rules: `specs`, `spec_count`, `spec_ratio`, and `time_ratio` with `--junit-dir`. It matches `selected_specs` for a selection and is `null` when the map is missing or stale, outside merge requests, or when computing it failed. |
 | `prediction_error` | Why computing the prediction failed during a full run, otherwise `null`. The full run proceeds. |
 | `matches` | Per changed file, how many of the prediction's specs came from the map, static mappings, or the file itself. Present when `prediction` is present. |
+| `changed_files_source` | `ci` when the CI adapter supplied the changed files, `file` for `--changed-files-from`, or `base` for `--base`. |
+| `base_sha` | The full SHA that `--base` resolved to, otherwise `null`. |
 
 `--against selection` (the default) compares failures with `selected_specs`, so a full run never misses a failure. `--against prediction` compares them with `prediction.specs`. A report without a prediction makes the audit invalid.
+
+With the [exclusion options](#audit-a-failed-full-run), the audit report's `missed_specs` leaves out the excluded test files, and these fields list them.
+
+| Field | Meaning |
+| --- | --- |
+| `baseline_excluded_specs` | Unpredicted failing test files whose failing testcases all failed in `--baseline-junit`. `null` without that option or when the audit is invalid. |
+| `ignored_specs` | Unpredicted failing test files that match an `--ignore` pattern and are not in `baseline_excluded_specs`. `null` without that option or when the audit is invalid. |
+| `ignore_patterns` | The patterns read from the `--ignore` files, or `null`. |
+| `baseline_junit_file_count` | Number of XML files parsed from `--baseline-junit`, or `null`. |
 
 ## Tracking and limitations
 

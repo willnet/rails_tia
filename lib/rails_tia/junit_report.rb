@@ -7,7 +7,7 @@ module RailsTia
   #
   # Used for two purposes:
   #   - Estimate execution time savings by summing testcase durations per spec file.
-  #   - Audit missed predictions by collecting spec files from failed testcases.
+  #   - Audit missed predictions by collecting the failed testcases of each spec file.
   class JunitReport
     FAILURE_ELEMENTS = %w(failure error).freeze
 
@@ -27,7 +27,7 @@ module RailsTia
       @missing_files = missing_files
       @expected_paths = expected_paths
       @durations = Hash.new(0.0)
-      @failed_files = Set.new
+      @failed_testcases = {}
       @parsed = false
       @validation_errors = missing_files.map { |name| "Missing expected JUnit file: #{name}" }
       @parsed_paths = Set.new
@@ -39,8 +39,13 @@ module RailsTia
     end
 
     def failed_files
+      Set.new(failed_testcases.keys)
+    end
+
+    # Spec file => set of [classname, name] pairs of its failing testcases.
+    def failed_testcases
       parse
-      @failed_files
+      @failed_testcases
     end
 
     # Metrics can use partial aggregates, but Audit must not interpret missing input as success.
@@ -91,7 +96,9 @@ module RailsTia
         end
 
         @durations[file] += testcase.attributes['time'].to_f
-        @failed_files << file if failed?(testcase)
+        next unless failed?(testcase)
+
+        (@failed_testcases[file] ||= Set.new) << [testcase.attributes['classname'], testcase.attributes['name']]
       end
       # An empty suite still counts as a parsed shard.
       @parsed_paths << path

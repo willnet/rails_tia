@@ -3,6 +3,7 @@ require 'optparse'
 require 'rails_tia'
 require 'rails_tia/audit'
 require 'rails_tia/ci'
+require 'rails_tia/ci/commit_diff'
 require 'rails_tia/junit_report'
 require 'rails_tia/metrics'
 require 'rails_tia/run_report'
@@ -102,11 +103,12 @@ module RailsTia
         parser.on('--changed-files-from PATH', 'Read changed files from a file instead of CI (- for stdin)') do |v|
           @options[:changed_files_from] = v
         end
+        parser.on('--base REV', 'Use the files changed between REV and HEAD instead of CI') { |v| @options[:base] = v }
       end
 
       # Validate the override before fetching the diff so a bad value fails without API calls.
       forced = Fallback.forced_by_env?
-      context = select_context
+      context, source, base_sha = select_context
       context.force_full_run = forced
       report = RunReport.for('select', config)
       map_id = nil
@@ -122,6 +124,7 @@ module RailsTia
           'map_id' => map_id, 'changed_files' => result.sources, 'selected_specs' => result.specs,
           'reason_code' => result.reason_code, 'forced' => result.forced?, 'matches' => result.matches,
           'prediction' => prediction, 'prediction_error' => result.prediction_error,
+          'changed_files_source' => source, 'base_sha' => base_sha,
         )
       end
       puts(result.full_run? ? config.full_run_token : result.specs)
@@ -208,6 +211,12 @@ module RailsTia
         parser.on('--expect-junit FILE', 'Expected XML path relative to --junit (repeat per shard)') do |v|
           (@options[:expected_junit] ||= []) << v
         end
+        parser.on('--baseline-junit DIR', 'JUnit XML from the base commit; failures that also failed there are not missed') do |v|
+          @options[:baseline_junit] = v
+        end
+        parser.on('--ignore FILE', 'Spec paths or globs, one per line, to exclude from missed failures (repeatable)') do |v|
+          (@options[:ignore] ||= []) << v
+        end
       end
 
       unless @options[:junit] && [@options[:predicted], @options[:selection_report]].compact.one?
@@ -220,6 +229,7 @@ module RailsTia
         return 1
       end
 
+      patterns = ignore_patterns(@options[:ignore])
       if @options[:selection_report]
         selection = RunReport.load_selection(@options[:selection_report])
         if selection['commit_sha'] && RailsTia.commit_sha && selection['commit_sha'] != RailsTia.commit_sha
@@ -247,8 +257,9 @@ module RailsTia
 
       expected = @options.fetch(:expected_junit, [])
       junit = JunitReport.load_dir(@options[:junit], expected_files: expected)
+      baseline = @options[:baseline_junit] && JunitReport.load_dir(@options[:baseline_junit])
       result = Audit.new(junit_report: junit, predicted_specs: predicted, full_run: full_run,
-                         input_errors: input_errors || []).call
+                         input_errors: input_errors || [], baseline_report: baseline, ignore_patterns: patterns).call
       report = RunReport.for('audit', config)
       report&.write do
         valid = result.validation_errors.empty?
@@ -258,6 +269,9 @@ module RailsTia
           missed_specs: valid ? result.missed_specs.sort : nil, validation_errors: result.validation_errors,
           junit_file_count: junit.parsed_file_count, expected_junit_files: expected,
           missing_junit_files: junit.missing_files, junit_complete: junit.complete?,
+          baseline_excluded_specs: valid ? result.baseline_excluded_specs&.sort : nil,
+          ignored_specs: valid ? result.ignored_specs&.sort : nil,
+          ignore_patterns: patterns, baseline_junit_file_count: baseline&.parsed_file_count,
         }
       end
       warn result.summary
@@ -334,17 +348,33 @@ module RailsTia
       @options[:config] || File.join(File.expand_path(root), Configuration::DEFAULT_PATH)
     end
 
-    # Allow changed files to be supplied externally.
-    # This supports offline evaluation of savings and missed failures using historical merge commits.
+    # Allow changed files to be supplied externally. This supports post-hoc audits of full runs and
+    # offline evaluation of savings and missed failures using historical merge commits.
     def select_context
-      source = @options[:changed_files_from]
-      return Ci.build(config).context if source.nil?
+      base = @options[:base]
+      path = @options[:changed_files_from]
+      raise RailsTia::Error, '--base and --changed-files-from cannot be used together' if base && path
 
-      lines = source == '-' ? $stdin.read : File.read(source)
-      Context.new(
-        changed_files: lines.split("\n").map(&:strip).reject(&:empty?),
-        merge_request: true,
-      )
+      if base
+        diff = Ci::CommitDiff.new(config.root)
+        sha = diff.resolve(base)
+        # The prediction checks the working tree for specs, so the diff always ends at the checkout.
+        [Context.new(changed_files: diff.changed_files(sha, 'HEAD'), merge_request: true), 'base', sha]
+      elsif path
+        lines = path == '-' ? $stdin.read : File.read(path)
+        [Context.new(changed_files: lines.split("\n").map(&:strip).reject(&:empty?), merge_request: true), 'file', nil]
+      else
+        [Ci.build(config).context, 'ci', nil]
+      end
+    end
+
+    def ignore_patterns(paths)
+      return nil if paths.nil?
+
+      paths.flat_map { |path| File.readlines(path, chomp: true) }.map(&:strip)
+           .reject { |line| line.empty? || line.start_with?('#') }.uniq
+    rescue SystemCallError => e
+      raise RailsTia::Error, "Cannot read ignore file: #{e.message}"
     end
 
     def load_map(&on_json)
