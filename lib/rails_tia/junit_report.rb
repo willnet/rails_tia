@@ -7,7 +7,7 @@ module RailsTia
   #
   # Used for two purposes:
   #   - Estimate execution time savings by summing testcase durations per spec file.
-  #   - Audit missed predictions by collecting spec files from failed testcases.
+  #   - Audit missed predictions by collecting the failed testcases of each spec file.
   class JunitReport
     FAILURE_ELEMENTS = %w(failure error).freeze
 
@@ -27,10 +27,11 @@ module RailsTia
       @missing_files = missing_files
       @expected_paths = expected_paths
       @durations = Hash.new(0.0)
-      @failed_files = Set.new
+      @failed_testcases = {}
       @parsed = false
       @validation_errors = missing_files.map { |name| "Missing expected JUnit file: #{name}" }
       @parsed_paths = Set.new
+      @file_ids = Set.new
     end
 
     def durations
@@ -39,14 +40,24 @@ module RailsTia
     end
 
     def failed_files
+      Set.new(failed_testcases.keys)
+    end
+
+    # Spec file => set of [classname, name] pairs of its failing testcases.
+    def failed_testcases
       parse
-      @failed_files
+      @failed_testcases
     end
 
     # Metrics can use partial aggregates, but Audit must not interpret missing input as success.
     def validation_errors
       parse
       @validation_errors
+    end
+
+    def file_ids
+      parse
+      @file_ids
     end
 
     def parsed_file_count
@@ -77,7 +88,12 @@ module RailsTia
     end
 
     def parse_file(path)
-      document = REXML::Document.new(File.read(path))
+      xml = File.open(path) do |file|
+        stat = file.stat
+        @file_ids << [stat.dev, stat.ino]
+        file.read
+      end
+      document = REXML::Document.new(xml)
       unless document.root && %w(testsuite testsuites).include?(document.root.name)
         @validation_errors << "#{path}: No JUnit testsuite/testsuites element found"
         return
@@ -91,7 +107,9 @@ module RailsTia
         end
 
         @durations[file] += testcase.attributes['time'].to_f
-        @failed_files << file if failed?(testcase)
+        next unless failed?(testcase)
+
+        (@failed_testcases[file] ||= Set.new) << [testcase.attributes['classname'], testcase.attributes['name']]
       end
       # An empty suite still counts as a parsed shard.
       @parsed_paths << path

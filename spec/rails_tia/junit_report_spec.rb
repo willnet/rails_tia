@@ -54,6 +54,28 @@ RSpec.describe RailsTia::JunitReport do
     end
   end
 
+  it 'identifies failing testcases by classname and name within each spec file' do
+    Dir.mktmpdir do |dir|
+      write_junit(dir, 'a.xml', <<~XML)
+        <testsuite>
+          <testcase classname="spec.models.user_spec" name="User saves" file="./spec/models/user_spec.rb"><failure/></testcase>
+          <testcase classname="spec.models.user_spec" name="User loads" file="./spec/models/user_spec.rb"/>
+        </testsuite>
+      XML
+      write_junit(dir, 'b.xml', <<~XML)
+        <testsuite>
+          <testcase classname="spec.models.user_spec" name="User deletes" file="./spec/models/user_spec.rb"><error/></testcase>
+          <testcase name="Import runs" file="./spec/jobs/import_job_spec.rb"><failure/></testcase>
+        </testsuite>
+      XML
+
+      expect(described_class.load_dir(dir).failed_testcases).to eq(
+        'spec/models/user_spec.rb' => Set[%w(spec.models.user_spec User\ saves), %w(spec.models.user_spec User\ deletes)],
+        'spec/jobs/import_job_spec.rb' => Set[[nil, 'Import runs']],
+      )
+    end
+  end
+
   it 'keeps results from other files when a job timeout truncates an XML report' do
     Dir.mktmpdir do |dir|
       write_junit(dir, 'a.xml', xml_a)

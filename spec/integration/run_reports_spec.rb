@@ -80,7 +80,8 @@ RSpec.describe 'CI run reports' do
     expect(status).to be_success, err
     expect(out).to eq("spec/answer_spec.rb\n")
     path, selection = records('select').first
-    expect(selection).to include('map_id' => id, 'changed_files' => ['answer.rb'], 'spec_ratio' => 0.5)
+    expect(selection).to include('map_id' => id, 'changed_files' => ['answer.rb'], 'spec_ratio' => 0.5,
+                                 'changed_files_source' => 'file', 'base_sha' => nil)
     expect(selection.fetch('matches').fetch('answer.rb')).to eq(
       'mapped_specs' => 1, 'static_specs' => 0, 'changed_spec' => false,
     )
@@ -223,6 +224,91 @@ RSpec.describe 'CI run reports' do
     expect(err).to include('--against prediction requires --selection-report')
   end
 
+  it 'audits a full run after the fact from the changes since the previous full run' do
+    git_env = { 'GIT_CONFIG_GLOBAL' => File::NULL, 'GIT_CONFIG_NOSYSTEM' => '1' }
+    git = lambda do |*args|
+      output, status = Open3.capture2e(git_env, 'git', '-c', 'commit.gpgsign=false', '-c', 'user.name=Test',
+                                       '-c', 'user.email=test@example.com', *args, chdir: @root)
+      raise output unless status.success?
+
+      output.strip
+    end
+    names = %w(a b c d)
+    %w(spec app).each { |dir| FileUtils.mkdir_p(File.join(@root, dir)) }
+    names.each do |name|
+      File.write(File.join(@root, "spec/#{name}_spec.rb"), '')
+      File.write(File.join(@root, "app/#{name}.rb"), "# #{name}\n")
+    end
+    File.write(File.join(@root, '.rails_tia.yml'), "full_run:\n  paths: [Gemfile.lock]\n")
+    git.call('init', '-q')
+    git.call('add', '-A')
+    git.call('commit', '-qm', 'Previous full run')
+    base = git.call('rev-parse', 'HEAD')
+    File.write(File.join(@root, 'app/a.rb'), "# changed\n")
+    File.write(File.join(@root, 'Gemfile.lock'), '')
+    git.call('add', '-A')
+    git.call('commit', '-qm', 'Failed full run')
+    map = RailsTia::Map.new(generated_at: Time.now)
+    names.each { |name| map.add("spec/#{name}_spec.rb", ["app/#{name}.rb"]) }
+    map.dump(File.join(@root, 'tmp/rails_tia/map.json.gz'))
+
+    out, err, status = cli('select', '--base', base, overrides: git_env)
+    expect(status).to be_success, err
+    expect(out).to eq("spec\n")
+    selection_path, selection = records('select').first
+    expect(selection).to include('reason_code' => 'path', 'changed_files_source' => 'base', 'base_sha' => base,
+                                 'changed_files' => %w(Gemfile.lock app/a.rb))
+    expect(selection.fetch('prediction').fetch('specs')).to eq(['spec/a_spec.rb'])
+
+    testcase = ->(name, example) { %(<testcase classname="spec.#{name}_spec" name="#{example}" file="./spec/#{name}_spec.rb"><failure/></testcase>) }
+    FileUtils.mkdir_p(File.join(@root, 'junit'))
+    File.write(File.join(@root, 'junit/head.xml'),
+               "<testsuite>#{testcase.('a', 'a')}#{testcase.('b', 'b')}#{testcase.('c', 'c')}#{testcase.('d', 'd')}</testsuite>")
+    FileUtils.mkdir_p(File.join(@root, 'baseline'))
+    File.write(File.join(@root, 'baseline/head.xml'), "<testsuite>#{testcase.('b', 'b')}#{testcase.('d', 'other')}</testsuite>")
+    File.write(File.join(@root, 'flaky.txt'), "# Known flaky specs\n\nspec/c_spec.rb\n")
+    File.write(File.join(@root, 'more-flaky.txt'), "spec/c_spec.rb\n  spec/e_*_spec.rb  \n")
+
+    _, err, status = cli('audit', '--selection-report', selection_path, '--against', 'prediction', '--junit', 'junit',
+                         '--baseline-junit', 'baseline', '--ignore', 'flaky.txt', '--ignore', 'more-flaky.txt')
+    expect(status.exitstatus).to eq(1)
+    expect(err).to include('Prediction missed 1 failing specs (4 failing specs: 1 predicted, ' \
+                           "1 also failed at the baseline, 1 ignored):\n  - spec/d_spec.rb")
+    expect(records('audit').values.first).to include(
+      'prediction_id' => selection.fetch('report_id'), 'valid' => true,
+      'failed_specs' => %w(spec/a_spec.rb spec/b_spec.rb spec/c_spec.rb spec/d_spec.rb),
+      'missed_specs' => ['spec/d_spec.rb'], 'baseline_excluded_specs' => ['spec/b_spec.rb'],
+      'ignored_specs' => ['spec/c_spec.rb'], 'ignore_patterns' => %w(spec/c_spec.rb spec/e_*_spec.rb),
+      'baseline_junit_file_count' => 1,
+    )
+
+    records('audit').each_key { |path| File.delete(path) }
+    File.write(File.join(@root, 'baseline/truncated.xml'), '<testsuite>')
+    _, err, status = cli('audit', '--selection-report', selection_path, '--against', 'prediction', '--junit', 'junit',
+                         '--baseline-junit', 'baseline', '--ignore', 'flaky.txt')
+    expect(status.exitstatus).to eq(1)
+    expect(err).to include('Cannot validate audit', 'Baseline JUnit: Could not read junit.xml')
+    expect(records('audit').values.first).to include(
+      'valid' => false, 'missed_specs' => nil, 'baseline_excluded_specs' => nil, 'ignored_specs' => nil,
+      'ignore_patterns' => ['spec/c_spec.rb'], 'baseline_junit_file_count' => 1,
+    )
+  end
+
+  it 'invalidates an audit when the baseline directory includes the current run' do
+    FileUtils.mkdir_p(File.join(@root, 'reports/current'))
+    File.write(File.join(@root, 'reports/previous.xml'), '<testsuite/>')
+    File.write(File.join(@root, 'reports/current/head.xml'),
+               '<testsuite><testcase file="spec/a_spec.rb" name="new"><failure/></testcase></testsuite>')
+    File.write(File.join(@root, 'predicted'), '')
+
+    _, err, status = cli('audit', '--predicted', 'predicted', '--junit', 'reports/current', '--baseline-junit', 'reports')
+
+    expect(status.exitstatus).to eq(1)
+    expect(err).to include('Cannot validate audit', 'same JUnit XML file')
+    expect(records('audit').values.first).to include('valid' => false, 'missed_specs' => nil,
+                                                    'baseline_excluded_specs' => nil)
+  end
+
   it 'rejects an unrecognized force value without printing a selection' do
     File.write(File.join(@root, 'changes'), "answer.rb\n")
     out, err, status = cli('select', '--changed-files-from', 'changes', overrides: { 'RAILS_TIA_FORCE_FULL_RUN' => 'on' })
@@ -238,7 +324,9 @@ RSpec.describe 'CI run reports' do
     File.write(File.join(@root, 'shard.xml'), '<testsuite><testcase file="spec/a_spec.rb"><error/></testcase></testsuite>')
     args = ['audit', '--junit', '.', '--selection-report', selection_path]
     expect(cli(*args).last).to be_success
-    expect(records('audit').values.first).to include('full_run' => true, 'missed_specs' => [], 'junit_complete' => nil)
+    expect(records('audit').values.first).to include('full_run' => true, 'missed_specs' => [], 'junit_complete' => nil,
+                                                     'baseline_excluded_specs' => nil, 'ignored_specs' => nil,
+                                                     'ignore_patterns' => nil, 'baseline_junit_file_count' => nil)
     expect(cli(*args, overrides: { 'GITHUB_SHA' => 'other' }).last.exitstatus).to eq(1)
     File.write(selection_path, '{}')
     expect(cli(*args).last.exitstatus).to eq(1)

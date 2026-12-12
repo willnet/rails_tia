@@ -1,18 +1,17 @@
 require 'fileutils'
-require 'open3'
 require 'time'
 require 'tmpdir'
 require 'zip'
 require 'rails_tia/http'
 require 'rails_tia/ci/base'
+require 'rails_tia/ci/commit_diff'
 require 'rails_tia/ci/git'
 
 module RailsTia
   module Ci
     # GitLab CI adapter. Authenticates with the job's CI_JOB_TOKEN (GitLab 18.3 or later).
     #
-    # The job token cannot read merge request diffs, so changed files come from a two-commit
-    # git diff. A two-dot diff needs no common ancestor, so it works in shallow clones.
+    # The job token cannot read merge request diffs, so changed files come from a two-commit git diff.
     class Gitlab < Base
       class AuthenticationError < StandardError; end
       # A candidate pipeline whose map cannot be used. Fetching moves on to an older candidate.
@@ -32,7 +31,6 @@ module RailsTia
       JOB_TOKEN_HINT = 'If GitLab rejected CI_JOB_TOKEN: listing pipelines and jobs with it needs GitLab 18.3 or later, ' \
                        'and a project that limits its own job token with fine-grained permissions must allow ' \
                        'READ_PIPELINES and READ_JOBS'.freeze
-      COMMIT_SHA = /\A(?:\h{40}|\h{64})\z/
 
       def self.available?
         !ENV['CI_API_V4_URL'].to_s.empty? && !ENV['CI_PROJECT_ID'].to_s.empty?
@@ -50,14 +48,12 @@ module RailsTia
         ENV['CI_COMMIT_MESSAGE']
       end
 
-      # --no-renames lists a rename as a deletion and an addition, so the old path's dependents are selected too.
       def changed_files
         return [] unless merge_request?
 
         base = diff_base_sha
         head = ENV['CI_COMMIT_SHA'].to_s.empty? ? 'HEAD' : commit_sha!('CI_COMMIT_SHA')
-        fetch_commit(base)
-        git('diff', '--name-only', '--no-renames', '-z', base, head, '--').split("\0")
+        CommitDiff.new(@config.root).changed_files(base, head)
       end
 
       # Use the newest candidate pipeline whose map jobs all succeeded and whose maps validate.
@@ -120,29 +116,9 @@ module RailsTia
       # Only full SHAs reach git, so a value can never be read as an option or an ambiguous name.
       def commit_sha!(name)
         sha = ENV.fetch(name)
-        raise RailsTia::Error, "#{name} is not a full commit SHA: #{sha.inspect}" unless sha.match?(COMMIT_SHA)
+        raise RailsTia::Error, "#{name} is not a full commit SHA: #{sha.inspect}" unless sha.match?(CommitDiff::FULL_SHA)
 
         sha
-      end
-
-      # Fetch only the base commit. --depth would turn a complete clone into a shallow one,
-      # so it is used only when the clone is already shallow.
-      def fetch_commit(sha)
-        return if git_succeeds?('cat-file', '-e', "#{sha}^{commit}")
-
-        depth = git('rev-parse', '--is-shallow-repository').strip == 'true' ? ['--depth=1'] : []
-        git('fetch', '--no-tags', '--quiet', *depth, 'origin', sha)
-      end
-
-      def git(*arguments)
-        stdout, stderr, status = Open3.capture3('git', *arguments, chdir: @config.root)
-        raise Git::CommandError, "Command failed: git #{arguments.join(' ')}: #{stderr.strip}" unless status.success?
-
-        stdout
-      end
-
-      def git_succeeds?(*arguments)
-        Open3.capture3('git', *arguments, chdir: @config.root).last.success?
       end
 
       def explain_job_token_error(context, statuses = [Http::Denied, Http::NotFound])

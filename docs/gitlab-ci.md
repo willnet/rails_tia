@@ -47,7 +47,7 @@ rails_tia sees only the merge job, so it cannot check that every node's fragment
 
 ## Merge request job
 
-The adapter selects individual tests only in `merge_request_event` pipelines. Other pipelines run the full suite unless you pass `--changed-files-from`. Run `bundle exec rails-tia map fetch` before `select`, and stop the job if it fails.
+The adapter selects individual tests only in `merge_request_event` pipelines. Other pipelines run the full suite unless you pass `--changed-files-from` or `--base`. Run `bundle exec rails-tia map fetch` before `select`, and stop the job if it fails.
 
 The job token cannot read merge request diffs, so `select` gets changed files from Git. The job's image needs `git`, and the repository must be checked out, so do not use `GIT_STRATEGY: none` or `empty`. If the job runs as a user other than the checkout's owner, add the build directory to Git's `safe.directory`.
 
@@ -67,3 +67,9 @@ It skips a candidate, printing the reason on standard error, when:
 If no candidate is usable, `map fetch` removes the local map and succeeds, so selection runs the full suite with `reason_code` `missing_map`. Track that reason in the [run history](../README.md#run-history) to notice a map that is never usable, for example after a configuration mistake.
 
 Authentication failures, errors listing pipelines or jobs, artifact download errors other than HTTP 404 and 410, and transport errors fail the fetch and keep the existing map. When GitLab rejects the job token, the message names the required GitLab version and permissions.
+
+## Auditing a failed full run
+
+To [audit a failed full run](../README.md#audit-a-failed-full-run) in the map pipeline itself, add a job that runs after the suite fails (`when: on_failure`) and runs `map fetch`, `select --base`, and `audit`. The job has to obtain the previous full run's commit SHA and JUnit XML itself.
+
+`map fetch` uses the newest candidate pipeline whose map jobs all succeeded, with no upper bound on the commit. If the map jobs are the failed full-suite jobs, it skips the current pipeline. If the map jobs succeeded and another job failed, it uses the current commit's map. A later push's pipeline can also finish its map jobs first, for example when the audit job is retried. The `map fetch` output names the pipeline it used. If that pipeline is not the base commit's or an earlier one, run the audit with a map from the base commit or earlier instead.
