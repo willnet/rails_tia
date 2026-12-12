@@ -92,6 +92,20 @@ RSpec.describe 'Selecting from the changes since a base commit' do
     expect(git(dir, 'rev-parse', '--is-shallow-repository')).to eq('true')
   end
 
+  it 'matches paths relative to a nested project and excludes changes outside it' do
+    dir = checkout(depth: nil)
+    root = File.join(dir, 'backend')
+    commit(dir, 'Add backend', { 'backend/spec/a_spec.rb' => '', 'backend/app/a.rb' => 'a' })
+    commit(dir, 'Update both projects', { 'backend/app/a.rb' => 'changed', 'app/b.rb' => 'outside' })
+    FileUtils.cp_r(File.join(dir, 'tmp'), root)
+
+    status, out, err, report = run_select(root, '--base', 'HEAD~1')
+
+    expect(status).to eq(0), err
+    expect(out).to eq("spec/a_spec.rb\n")
+    expect(report.fetch('changed_files')).to eq(['app/a.rb'])
+  end
+
   it 'selects as in a merge request without consulting the CI adapter' do
     dir = checkout
     File.write(File.join(dir, '.rails_tia.yml'), "ci:\n  adapter: gitlab\n")

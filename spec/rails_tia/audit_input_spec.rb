@@ -100,6 +100,17 @@ RSpec.describe 'JUnit input validation for audits' do
     end
   end
 
+  it 'rejects a baseline linked to a current JUnit file' do
+    Dir.mktmpdir do |root|
+      baseline = File.join(root, 'baseline')
+      FileUtils.mkdir_p(baseline)
+      File.symlink('../junit/shard.xml', File.join(baseline, 'previous.xml'))
+
+      expect { expect(audit_with(root, '--baseline-junit', baseline)).to eq(1) }
+        .to output(/same JUnit XML file/).to_stderr
+    end
+  end
+
   it 'fails when an ignore file cannot be read' do
     Dir.mktmpdir do |root|
       [File.join(root, 'missing.txt'), root].each do |path|

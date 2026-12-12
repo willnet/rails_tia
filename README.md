@@ -129,7 +129,7 @@ To supply project-relative paths yourself, pass a newline-delimited file or use 
 bundle exec rails-tia select --changed-files-from changed-files.txt
 ```
 
-To use the files changed between a commit and the checkout, pass `--base REV`, for example to reproduce a selection when [auditing a failed full run](#audit-a-failed-full-run). `select` compares the two commits directly (`git diff REV HEAD`), so it needs no common ancestor. Any revision that resolves locally works, such as `HEAD~3` or a tag. A full commit SHA missing from the clone is fetched from `origin`, and a shallow clone stays shallow. `--base` cannot be combined with `--changed-files-from`.
+To use the files changed between a commit and the checkout, pass `--base REV`, for example to reproduce a selection when [auditing a failed full run](#audit-a-failed-full-run). `select` compares the two commits directly (`git diff REV HEAD`), so it needs no common ancestor. For projects in a repository subdirectory, both `--base` and the GitLab adapter limit changes to the project root (the working directory or `--root`) and report paths relative to it. Any revision that resolves locally works, such as `HEAD~3` or a tag. A full commit SHA missing from the clone is fetched from `origin`, and a shallow clone stays shallow. `--base` cannot be combined with `--changed-files-from`.
 
 ## CI integration
 
@@ -165,7 +165,7 @@ bundle exec rails-tia audit --selection-report tmp/rails_tia/reports/select-*.js
 
 The changes since the previous full run often trigger a full-run rule, so audit against the prediction rather than the selection. Provide the previous full run's commit and JUnit XML yourself. rails_tia does not look them up.
 
-- `--baseline-junit DIR` reads JUnit XML from the previous full run. An unpredicted failing test file is not a missed failure when each of its failing testcases, identified by `classname` and `name`, also failed there. A new failure in a file that already failed is still missed, and so are a renamed example and a testcase without a name. Invalid baseline XML makes the audit invalid. `--expect-junit` applies only to `--junit`.
+- `--baseline-junit DIR` reads JUnit XML from the previous full run. An unpredicted failing test file is not a missed failure when each of its failing testcases, identified by `classname` and `name`, also failed there. A new failure in a file that already failed is still missed, and so are a renamed example and a testcase without a name. Both directories are searched recursively. The audit is invalid if the baseline XML is invalid or if both inputs include the same XML file, even through a link. `--expect-junit` applies only to `--junit`.
 - `--ignore FILE` excludes known flaky tests. Write one project-relative path or glob per line, matched like `full_run.paths`. Blank lines and lines starting with `#` are skipped. Repeat the option to read several files.
 
 The summary counts the excluded test files, and the [audit report](#run-history) lists them apart from missed failures.

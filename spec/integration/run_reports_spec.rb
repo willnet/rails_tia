@@ -294,6 +294,21 @@ RSpec.describe 'CI run reports' do
     )
   end
 
+  it 'invalidates an audit when the baseline directory includes the current run' do
+    FileUtils.mkdir_p(File.join(@root, 'reports/current'))
+    File.write(File.join(@root, 'reports/previous.xml'), '<testsuite/>')
+    File.write(File.join(@root, 'reports/current/head.xml'),
+               '<testsuite><testcase file="spec/a_spec.rb" name="new"><failure/></testcase></testsuite>')
+    File.write(File.join(@root, 'predicted'), '')
+
+    _, err, status = cli('audit', '--predicted', 'predicted', '--junit', 'reports/current', '--baseline-junit', 'reports')
+
+    expect(status.exitstatus).to eq(1)
+    expect(err).to include('Cannot validate audit', 'same JUnit XML file')
+    expect(records('audit').values.first).to include('valid' => false, 'missed_specs' => nil,
+                                                    'baseline_excluded_specs' => nil)
+  end
+
   it 'rejects an unrecognized force value without printing a selection' do
     File.write(File.join(@root, 'changes'), "answer.rb\n")
     out, err, status = cli('select', '--changed-files-from', 'changes', overrides: { 'RAILS_TIA_FORCE_FULL_RUN' => 'on' })

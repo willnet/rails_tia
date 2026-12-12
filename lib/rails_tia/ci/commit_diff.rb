@@ -16,7 +16,7 @@ module RailsTia
       # --no-renames lists a rename as a deletion and an addition, so the old path's dependents are selected too.
       def changed_files(base, head)
         fetch_commit(base)
-        git('diff', '--name-only', '--no-renames', '-z', base, head, '--').split("\0")
+        git('diff', '--relative', '--name-only', '--no-renames', '-z', base, head, '--').split("\0")
       end
 
       # Resolve a revision to the full SHA of its commit. Only a full SHA is fetched when missing,

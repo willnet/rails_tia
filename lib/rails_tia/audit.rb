@@ -84,7 +84,11 @@ module RailsTia
     def baseline_errors
       return [] if @baseline_report.nil?
 
-      @baseline_report.validation_errors.map { |error| "Baseline JUnit: #{error}" }
+      errors = @baseline_report.validation_errors.map { |error| "Baseline JUnit: #{error}" }
+      if @junit_report.file_ids.intersect?(@baseline_report.file_ids)
+        errors << 'The current run and baseline include the same JUnit XML file'
+      end
+      errors
     end
   end
 end

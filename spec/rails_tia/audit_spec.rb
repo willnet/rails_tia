@@ -5,7 +5,7 @@ RSpec.describe RailsTia::Audit do
     failures = failures.to_h { |spec| [spec, ['example']] } if failures.is_a?(Array)
     testcases = failures.transform_values { |names| names.to_set { |name| ['classname', name] } }
     instance_double(RailsTia::JunitReport, failed_files: Set.new(testcases.keys), failed_testcases: testcases,
-                                           validation_errors: errors)
+                                           validation_errors: errors, file_ids: Set.new)
   end
 
   it 'reports no missed failures when the prediction includes every failing spec' do

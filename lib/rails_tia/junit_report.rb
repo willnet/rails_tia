@@ -31,6 +31,7 @@ module RailsTia
       @parsed = false
       @validation_errors = missing_files.map { |name| "Missing expected JUnit file: #{name}" }
       @parsed_paths = Set.new
+      @file_ids = Set.new
     end
 
     def durations
@@ -52,6 +53,11 @@ module RailsTia
     def validation_errors
       parse
       @validation_errors
+    end
+
+    def file_ids
+      parse
+      @file_ids
     end
 
     def parsed_file_count
@@ -82,7 +88,12 @@ module RailsTia
     end
 
     def parse_file(path)
-      document = REXML::Document.new(File.read(path))
+      xml = File.open(path) do |file|
+        stat = file.stat
+        @file_ids << [stat.dev, stat.ino]
+        file.read
+      end
+      document = REXML::Document.new(xml)
       unless document.root && %w(testsuite testsuites).include?(document.root.name)
         @validation_errors << "#{path}: No JUnit testsuite/testsuites element found"
         return
