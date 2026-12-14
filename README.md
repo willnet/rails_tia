@@ -206,6 +206,23 @@ With the [exclusion options](#audit-a-failed-full-run), the audit report's `miss
 | `ignore_patterns` | The patterns read from the `--ignore` files, or `null`. |
 | `baseline_junit_file_count` | Number of XML files parsed from `--baseline-junit`, or `null`. |
 
+### Summarize the run history
+
+`stats` reads the reports in one or more directories, including their subdirectories, and summarizes a period.
+
+```bash
+bundle exec rails-tia stats --reports history --since 2026-12-05 --until 2026-12-12
+```
+
+`--since` includes reports recorded at that time and `--until` excludes them. Give a date, read as midnight UTC, or a time with an offset. A CI run belongs to the period of its latest report. The default text output uses only plain lines and `- ` lists, with a blank line between sections, so it can be pasted into chat or a Markdown comment. `--format json` prints the same summary with the maps and map generation runs listed one by one. Files that are not valid reports are skipped with a warning on standard error. Repeat `--reports` for each directory.
+
+- Selections are grouped by `changed_files_source`. Selections of the same changes in one CI run count once, with the latest report, however many parallel nodes selected and however many times the job was retried. Reports without a run ID count once each. Runs outside merge requests are counted but left out of the rates. For merge requests, the summary shows the full-run rate by `reason_code`, forced runs, prediction errors, and two distributions of `spec_ratio` and `time_ratio`. The executed distribution covers every run and counts a full run as 100%. The predicted distribution covers the runs with a prediction. Percentiles use the nearest rank. The executed mean is the average share per run, which approximates the overall share of the suite that ran when the suite size stays about the same.
+- Audits are grouped by `against`, and a retried audit job counts once. Misses come only from valid audits, with each missed test file and the number of audits that missed it.
+- Maps are those used by the selections in the period, looked up by `map_id` in every merge report in the directories, whenever it was recorded. Per-node merges and `map fetch` also write merge reports, so the merge reports alone would mix partial maps and repeated copies of a map.
+- Map generation takes the slowest worker of each CI run, after replacing retried workers. Workers are told apart by job, `CI_NODE_INDEX`, and `TEST_ENV_NUMBER`. GitHub Actions gives every matrix job the same job name, so set `CI_NODE_INDEX` per matrix entry as in the [GitHub Actions guide](docs/github-actions.md#collect-a-map-across-a-matrix).
+
+Summarize each application separately. Two applications in one repository record the same CI run, so their selections of the same changes would count as one.
+
 ## Tracking and limitations
 
 - **Ruby and ActiveRecord.** Line coverage records code exercised by the suite. Rails tracking adds model definitions observed through ActiveRecord. On CRuby, creating an object of a preloaded application class can also link the test to its definition, for example when a request instantiates a form with declarative validations. See the [allocation tracking settings](docs/configuration.md#dependency-tracking). Reads such as `Config::LIMIT` can link a test that executes the referencing method to the file defining the constant. RSpec also tracks definition files for each named `described_class` and its ancestors, even when an example executes no lines in those files. Reopened classes and unexecuted code can still need static rules.

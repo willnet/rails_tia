@@ -100,6 +100,25 @@ RSpec.describe 'CI run reports' do
     complete = records('audit').values.find { |audit| audit['junit_complete'] }
     expect(complete).to include('prediction_id' => selection.fetch('report_id'), 'map_id' => id, 'valid' => true,
                                 'failed_specs' => ['spec/other_spec.rb'], 'missed_specs' => ['spec/other_spec.rb'])
+
+    # The retried audit replaces the incomplete one, and the map comes from the merge reports.
+    out, err, status = cli('stats', '--reports', 'history', '--format', 'json')
+    expect(status).to be_success, err
+    summary = JSON.parse(out)
+    expect(summary.fetch('select')).to match([a_hash_including(
+      'changed_files_source' => 'file', 'run_count' => 1, 'merge_request_count' => 1, 'full_run_count' => 0,
+      'executed_spec_ratio' => { 'count' => 1, 'p50' => 0.5, 'p90' => 0.5, 'mean' => 0.5 },
+    )])
+    expect(summary.fetch('audit')).to match([a_hash_including(
+      'against' => 'selection', 'report_count' => 2, 'audit_count' => 1, 'valid_count' => 1,
+      'missed_specs' => { 'spec/other_spec.rb' => 1 },
+    )])
+    expect(summary.fetch('maps').fetch('series')).to match([a_hash_including(
+      'map_id' => id, 'spec_count' => 2, 'source_count' => merged.fetch('source_count'), 'selection_count' => 1,
+    )])
+    expect(summary.fetch('map_generation')).to include('report_count' => 1, 'run_count' => 1)
+    expect(summary.fetch('map_generation').fetch('series').first.fetch('max_suite_seconds'))
+      .to eq(worker.fetch('suite_seconds').round(1))
   end
 
   it 'distinguishes successful empty selections, full runs, failed input, and disabled reporting' do

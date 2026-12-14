@@ -7,6 +7,7 @@ require 'rails_tia/ci/commit_diff'
 require 'rails_tia/junit_report'
 require 'rails_tia/metrics'
 require 'rails_tia/run_report'
+require 'rails_tia/stats'
 
 module RailsTia
   class Cli
@@ -18,6 +19,7 @@ module RailsTia
         map merge             Merge map fragments into a single map
         map fetch             Fetch and merge map fragments from CI
         audit                 Compare full-suite results with predictions to detect missed failures
+        stats                 Summarize run reports (--reports DIR)
         doctor                Check configuration and environment
         version               Print the version
 
@@ -45,6 +47,7 @@ module RailsTia
       when 'select' then select
       when 'map' then map_command
       when 'audit' then audit
+      when 'stats' then stats
       when 'doctor' then doctor
       when 'version', '--version', '-v' then puts(VERSION) || 0
       when nil, 'help', '--help', '-h' then puts(USAGE) || 0
@@ -276,6 +279,35 @@ module RailsTia
       end
       warn result.summary
       result.ok? ? 0 : 1
+    end
+
+    def stats
+      parse!('stats') do |parser|
+        parser.on('--reports DIR', 'Run report directory, searched recursively (repeatable)') do |v|
+          (@options[:reports] ||= []) << v
+        end
+        parser.on('--since TIME', 'Only reports recorded at or after TIME (a date, or a time with an offset)') do |v|
+          @options[:since] = v
+        end
+        parser.on('--until TIME', 'Only reports recorded before TIME') { |v| @options[:until] = v }
+        parser.on('--format FORMAT', %w[text json], 'Output format: text (default) or json') { |v| @options[:format] = v }
+      end
+      unless @options[:reports]
+        warn '[rails_tia] Required option: --reports'
+        return 1
+      end
+      # A shell glob after --reports would otherwise read only its first directory.
+      unless @argv.empty?
+        warn "[rails_tia] Unexpected arguments: #{@argv.join(' ')} (repeat --reports for each directory)"
+        return 1
+      end
+
+      since = Stats.parse_time(@options[:since], '--since')
+      before = Stats.parse_time(@options[:until], '--until')
+      stats = Stats.load(@options[:reports], since: since, before: before)
+      stats.skipped.each { |file| warn "[rails_tia] Skipped #{file['path']}: #{file['error']}" }
+      puts(@options[:format] == 'json' ? JSON.pretty_generate(stats.to_h) : stats.to_text)
+      0
     end
 
     def doctor
