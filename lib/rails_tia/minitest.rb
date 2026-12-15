@@ -111,7 +111,7 @@ module RailsTia
       unless Coverage.running?
         raise Error, 'Coverage stopped before Minitest map collection finished. Disable SimpleCov or other coverage tools during map generation.'
       end
-      super
+      super.tap { |result| check_line_coverage(result) }
     end
 
     def merge_workers
@@ -142,9 +142,13 @@ module RailsTia
     end
 
     def check_line_coverage(result)
-      # Coverage modes are process-wide, so a file outside the project shows them too.
-      coverage = result.each_value.first
-      line_counts(coverage) if coverage
+      # Clearing counters preserves file entries. Restarting coverage drops them,
+      # even when no project files are loaded again before the next snapshot.
+      @baseline_path ||= result.each_key.first
+      coverage = result.fetch(@baseline_path) do
+        raise Error, 'Coverage restarted or has no files. Disable SimpleCov or other coverage tools during map generation.'
+      end
+      line_counts(coverage)
     end
 
     def line_counts(coverage)

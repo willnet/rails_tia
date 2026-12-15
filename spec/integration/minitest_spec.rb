@@ -204,6 +204,37 @@ RSpec.describe 'Minitest map collection' do
     end
   end
 
+  it 'rejects branch-only coverage restarted during a test without loading more project files' do
+    with_app do |app|
+      File.write(File.join(app.root, 'test/restart_test.rb'), <<~RUBY)
+        require_relative 'test_helper'
+        class RestartTest < ActiveSupport::TestCase
+          def test_restart
+            Coverage.result
+            Coverage.start(branches: true)
+            assert_equal 'shared value', SharedValue.call
+          end
+        end
+      RUBY
+      output, status = run_tests(app, paths: ['test/restart_test.rb'])
+      expect(status).not_to be_success
+      expect(output).to include('Coverage restarted'), output
+      expect(app.predict(fragment(app), ['app/services/shared_value.rb'])).to be_full_run
+    end
+  end
+
+  it 'rejects an empty snapshot after coverage restarts in after_run' do
+    with_app do |app|
+      File.open(File.join(app.root, 'test/test_helper.rb'), 'a') do |file|
+        file.puts 'Minitest.after_run { Coverage.result; Coverage.start(lines: true) }'
+      end
+      output, status = run_tests(app)
+      expect(status).not_to be_success
+      expect(output).to include('Coverage restarted'), output
+      expect(fragment(app).stale?(max_age_days: 1)).to be(true)
+    end
+  end
+
   { 'after_run' => nil, 'parallelize_teardown' => 'processes' }.each do |hook, parallel|
     it "finishes with a diagnostic and falls back when #{hook} stops coverage" do
       with_app do |app|
