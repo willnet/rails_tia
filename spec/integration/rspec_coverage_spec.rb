@@ -123,11 +123,14 @@ RSpec.describe 'RSpec map collection with existing coverage' do
     expect(map.specs_for('empty.rb')).to be_empty
   end
 
-  %w[branches oneshot_lines].each do |mode|
+  {
+    'branches' => 'RSpec mapping requires cumulative line coverage (lines: true)',
+    'oneshot_lines' => 'instead of the :oneshot_line criterion or coverage :line, oneshot: true',
+  }.each do |mode, message|
     it "rejects #{mode} without cumulative line counts" do
       output, status = run_specs("require 'coverage'\nCoverage.start(#{mode}: true)")
       expect(status).not_to be_success
-      expect(output).to include('RSpec mapping requires cumulative line coverage')
+      expect(output).to include(message)
       expect(File.exist?(File.join(@root, 'map.json.gz'))).to be(false)
     end
   end

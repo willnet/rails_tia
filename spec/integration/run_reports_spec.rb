@@ -90,7 +90,8 @@ RSpec.describe 'CI run reports' do
     expect(selection.fetch('matches').fetch('answer.rb')).to eq(
       'mapped_specs' => 1, 'static_specs' => 0, 'changed_spec' => false,
     )
-    expect(selection).to include('unmatched_files' => [], 'unmatched_file_count' => 0)
+    expect(selection).to include('unmatched_files' => [], 'unmatched_file_count' => 0,
+                                 'unmapped_specs' => [], 'unmapped_spec_count' => 0)
 
     FileUtils.mkdir_p(File.join(@root, 'junit'))
     File.write(File.join(@root, 'junit/a.xml'), '<testsuite/>')

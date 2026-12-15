@@ -10,6 +10,11 @@ module RailsTia
 
     class InvalidForceValue < StandardError; end
 
+    def self.sample(paths)
+      suffix = paths.size > SAMPLE_SIZE ? " and #{paths.size - SAMPLE_SIZE} more" : ''
+      "#{paths.first(SAMPLE_SIZE).join(', ')}#{suffix}"
+    end
+
     # Reject unrecognized values so a typo in a CI variable cannot silently leave selection enabled.
     def self.forced_by_env?(env = ENV)
       value = env[FORCE_ENV].to_s.strip.downcase
@@ -96,9 +101,7 @@ module RailsTia
       hit = context.changed_files.select { |path| @config.full_run_path?(path) }
       return nil if hit.empty?
 
-      sample = hit.first(SAMPLE_SIZE).join(', ')
-      suffix = hit.size > SAMPLE_SIZE ? " and #{hit.size - SAMPLE_SIZE} more" : ''
-      ['path', "Full-run path changed: #{sample}#{suffix}"]
+      ['path', "Full-run path changed: #{self.class.sample(hit)}"]
     end
 
     def forced(context)
