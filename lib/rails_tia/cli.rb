@@ -15,6 +15,7 @@ module RailsTia
       Usage: rails-tia <command> [options]
 
         init                  Create a Rails configuration (--runner rspec|minitest)
+        install-skill         Install the bundled skill (--agent codex|claude-code)
         select                Print selected specs (or full_run_token for a full run)
         map merge             Merge map fragments into a single map
         map fetch             Fetch and merge map fragments from CI
@@ -44,6 +45,7 @@ module RailsTia
       command = @argv.shift
       case command
       when 'init' then init
+      when 'install-skill' then install_skill
       when 'select' then select
       when 'map' then map_command
       when 'audit' then audit
@@ -78,6 +80,24 @@ module RailsTia
     rescue Errno::EEXIST
       warn "[rails_tia] #{path} already exists"
       1
+    rescue SystemCallError, OptionParser::ParseError => e
+      warn "[rails_tia] #{e.message}"
+      1
+    end
+
+    def install_skill
+      require 'rails_tia/skill_installer'
+
+      agent = nil
+      force = false
+      parse!('install-skill') do |parser|
+        parser.on('--agent AGENT', SkillInstaller::DIRECTORIES.keys, 'Target agent (codex or claude-code)') { |v| agent = v }
+        parser.on('--force', 'Replace an existing skill with different contents') { force = true }
+      end
+      raise OptionParser::InvalidArgument, @argv.join(' ') unless @argv.empty?
+
+      puts SkillInstaller.new(root).install(agent: agent, force: force)
+      0
     rescue SystemCallError, OptionParser::ParseError => e
       warn "[rails_tia] #{e.message}"
       1
