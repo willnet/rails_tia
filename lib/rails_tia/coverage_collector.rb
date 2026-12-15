@@ -182,17 +182,5 @@ module RailsTia
       files << file
       files.concat(@constant_reads.sources(file, lines, previous)) if @constant_reads
     end
-
-    def project_files(result)
-      result.each_with_object([]) do |(path, coverage), files|
-        next unless path.start_with?(@root)
-
-        lines = coverage[:lines]
-        next if lines.nil?
-        next unless lines.any? { |hits| hits.to_i.positive? }
-
-        append_covered_file(files, path, lines)
-      end
-    end
   end
 end

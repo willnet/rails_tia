@@ -8,7 +8,7 @@ RSpec.describe 'Minitest map collection' do
     end
   end
 
-  def run_tests(app, parallel: nil, paths: ['test/'], collect: true)
+  def run_tests(app, parallel: nil, paths: ['test/'], collect: true, requires: [])
     env = {
       'BUNDLE_GEMFILE' => Bundler.default_gemfile.to_s,
       'RAILS_ENV' => 'test', 'FIXTURE_EAGER_LOAD' => 'true', 'FIXTURE_PARALLEL_WITH' => parallel,
@@ -17,7 +17,7 @@ RSpec.describe 'Minitest map collection' do
       'RAILS_TIA_FRAGMENT_PATH' => File.join(app.root, 'tmp', 'fragment.json.gz'),
       'GITHUB_RUN_ID' => '1201', 'CI_PIPELINE_ID' => nil,
     }
-    command = [RbConfig.ruby]
+    command = [RbConfig.ruby, *requires.map { |path| "-r#{path}" }]
     command << '-rrails_tia/minitest' if collect
     command += ['bin/rails', 'test', *paths, '--seed', '19']
     app.capture(env, command)
@@ -132,6 +132,37 @@ RSpec.describe 'Minitest map collection' do
     end
   end
 
+  {
+    'oneshot_lines' => 'Minitest mapping requires line coverage, but coverage was started with oneshot_lines',
+    'branches' => 'Minitest mapping requires line coverage (lines: true)',
+  }.each do |mode, message|
+    it "rejects #{mode} coverage before running tests instead of saving a map without dependencies" do
+      with_app do |app|
+        setup = File.join(app.root, 'coverage_setup.rb')
+        File.write(setup, "require 'coverage'\nCoverage.start(#{mode}: true)\n")
+        output, status = run_tests(app, parallel: 'processes', requires: [setup])
+        expect(status).not_to be_success
+        expect(output.scan(message).size).to eq(1), output
+        expect(output).not_to include('Running 4 tests')
+        expect(fragment(app).stale?(max_age_days: 1)).to be(true)
+      end
+    end
+  end
+
+  [nil, 'processes'].each do |parallel|
+    it "accepts coverage started without explicit modes using #{parallel || 'serial execution'}" do
+      with_app do |app|
+        setup = File.join(app.root, 'coverage_setup.rb')
+        File.write(setup, "require 'coverage'\nCoverage.start\n")
+        output, status = run_tests(app, parallel: parallel, requires: [setup])
+        expect(status).to be_success, output
+        map = fragment(app)
+        expect(map.stale?(max_age_days: 1)).to be(false)
+        expect(map.specs_for('app/models/account.rb')).to contain_exactly('test/account_test.rb')
+      end
+    end
+  end
+
   it 'rejects thread-parallel collection and leaves a stale fragment' do
     with_app do |app|
       output, status = run_tests(app, parallel: 'threads')
@@ -170,6 +201,37 @@ RSpec.describe 'Minitest map collection' do
       output, status = run_tests(app, paths: selected, collect: false)
       expect(status.exitstatus).to eq(1), output
       expect(output).to include('ReopenedTest#test_shared', 'ChildTest#test_shared')
+    end
+  end
+
+  it 'rejects branch-only coverage restarted during a test without loading more project files' do
+    with_app do |app|
+      File.write(File.join(app.root, 'test/restart_test.rb'), <<~RUBY)
+        require_relative 'test_helper'
+        class RestartTest < ActiveSupport::TestCase
+          def test_restart
+            Coverage.result
+            Coverage.start(branches: true)
+            assert_equal 'shared value', SharedValue.call
+          end
+        end
+      RUBY
+      output, status = run_tests(app, paths: ['test/restart_test.rb'])
+      expect(status).not_to be_success
+      expect(output).to include('Coverage restarted'), output
+      expect(app.predict(fragment(app), ['app/services/shared_value.rb'])).to be_full_run
+    end
+  end
+
+  it 'rejects an empty snapshot after coverage restarts in after_run' do
+    with_app do |app|
+      File.open(File.join(app.root, 'test/test_helper.rb'), 'a') do |file|
+        file.puts 'Minitest.after_run { Coverage.result; Coverage.start(lines: true) }'
+      end
+      output, status = run_tests(app)
+      expect(status).not_to be_success
+      expect(output).to include('Coverage restarted'), output
+      expect(fragment(app).stale?(max_age_days: 1)).to be(true)
     end
   end
 

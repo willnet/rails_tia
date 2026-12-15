@@ -31,6 +31,8 @@ module RailsTia
 
     def start
       @class_trace.disable
+      # Check before super: once super starts tracking, publish saves a map.
+      check_line_coverage(Coverage.peek_result) if Coverage.running?
       super
       install_rails_worker_hooks
     end
@@ -109,7 +111,7 @@ module RailsTia
       unless Coverage.running?
         raise Error, 'Coverage stopped before Minitest map collection finished. Disable SimpleCov or other coverage tools during map generation.'
       end
-      super
+      super.tap { |result| check_line_coverage(result) }
     end
 
     def merge_workers
@@ -126,6 +128,43 @@ module RailsTia
         @coverage_calls += data.fetch('coverage_calls')
         data.fetch('timings').each { |key, value| @report.timings[key.to_sym] += value } if @report
       end
+    end
+
+    def project_files(result)
+      result.each_with_object([]) do |(path, coverage), files|
+        next unless path.start_with?(@root)
+
+        lines = line_counts(coverage)
+        next unless lines.any? { |hits| hits.to_i.positive? }
+
+        append_covered_file(files, path, lines)
+      end
+    end
+
+    def check_line_coverage(result)
+      # Clearing counters preserves file entries. Restarting coverage drops them,
+      # even when no project files are loaded again before the next snapshot.
+      @baseline_path ||= result.each_key.first
+      coverage = result.fetch(@baseline_path) do
+        raise Error, 'Coverage restarted or has no files. Disable SimpleCov or other coverage tools during map generation.'
+      end
+      line_counts(coverage)
+    end
+
+    def line_counts(coverage)
+      # Coverage.start without explicit modes returns line arrays directly.
+      return coverage if coverage.is_a?(Array)
+
+      # Skipping a file without line counts would save a fresh map that lacks its dependencies.
+      coverage[:lines] || raise(Error, line_coverage_error(coverage))
+    end
+
+    def line_coverage_error(coverage)
+      advice = 'Disable SimpleCov or other coverage tools during map generation.'
+      return "Minitest mapping requires line coverage (lines: true). #{advice}" unless coverage.key?(:oneshot_lines)
+
+      'Minitest mapping requires line coverage, but coverage was started with oneshot_lines, which records ' \
+        "each line only once per process. #{advice}"
     end
 
     def test_file(path)
