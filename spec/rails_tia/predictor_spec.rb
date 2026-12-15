@@ -134,6 +134,56 @@ RSpec.describe RailsTia::Predictor do
     end
   end
 
+  describe 'changed files without specs' do
+    it 'lists changed files for which the prediction found no spec' do
+      with_project(PROJECT_FILES) do |root|
+        map = fresh_map.add('spec/models/user_spec.rb', %w(app/models/user.rb))
+          .add('spec/lib/removed_spec.rb', %w(lib/legacy.rb))
+        changed = %w(
+          app/models/user.rb app/models/v2/sell_case.rb app/models/new_thing.rb app/views/users/index.html.erb
+          lib/legacy.rb lib/tasks/cleanup.rake lib/tasks/cleanup.rake spec/jobs/import_job_spec.rb
+          spec/models/removed_spec.rb
+        )
+
+        result = build(root, map).call(context(changed))
+
+        # The map and the static mappings point these files only at specs that do not exist.
+        expect(result.unmatched_files).to eq %w(
+          app/models/new_thing.rb app/views/users/index.html.erb lib/legacy.rb lib/tasks/cleanup.rake
+        )
+      end
+    end
+
+    it 'leaves paths matching unrelated_paths out of the list without changing the selection or full-run rules' do
+      with_project(PROJECT_FILES) do |root|
+        map = fresh_map.add('spec/models/user_spec.rb', %w(app/models/user.rb))
+        changed = %w(README.md docs/setup.md app/README.md app/models/user.rb lib/tasks/cleanup.rake)
+
+        plain = build(root, map).call(context(changed))
+        filtered = build(root, map, 'unrelated_paths' => %w(**/*.md)).call(context(changed))
+
+        expect(plain.unmatched_files).to eq %w(README.md app/README.md docs/setup.md lib/tasks/cleanup.rake)
+        expect(filtered.unmatched_files).to eq %w(lib/tasks/cleanup.rake)
+        expect(filtered.specs).to eq plain.specs
+
+        unrelated = { 'unrelated_paths' => %w(config/**/* **/*.md) }
+        expect(build(root, map, unrelated).call(context(%w(config/routes.rb))).reason_code).to eq 'path'
+        limited = unrelated.merge('full_run' => { 'max_changed_files' => 1 })
+        expect(build(root, map, limited).call(context(%w(README.md docs/setup.md))).reason_code).to eq 'changed_file_limit'
+      end
+    end
+
+    it 'lists them for a full run with a prediction, leaving out full-run paths' do
+      with_project(PROJECT_FILES) do |root|
+        map = fresh_map.add('spec/models/user_spec.rb', %w(app/models/user.rb))
+        predictor = build(root, map)
+
+        expect(predictor.call(context(%w(Gemfile.lock lib/a.rb app/models/user.rb))).unmatched_files).to eq %w(lib/a.rb)
+        expect(predictor.call(context(%w(lib/a.rb), force_full_run: true)).unmatched_files).to eq %w(lib/a.rb)
+      end
+    end
+  end
+
   describe 'when a full run is required' do
     it 'returns the reason and the list of all specs' do
       with_project(PROJECT_FILES) do |root|
@@ -196,6 +246,7 @@ RSpec.describe RailsTia::Predictor do
           expect(result.reason_code).to eq reason_code
           expect(result.prediction).to be_nil
           expect(result.matches).to be_nil
+          expect(result.unmatched_files).to be_nil
         end
       end
     end
@@ -211,6 +262,7 @@ RSpec.describe RailsTia::Predictor do
         expect(result).to be_full_run
         expect(result.specs).to match_array PROJECT_FILES
         expect(result.prediction).to be_nil
+        expect(result.unmatched_files).to be_nil
         expect(result.prediction_error).to start_with('RegexpError:')
 
         expect { predictor.call(context(%w(app/models/user.rb))) }.to raise_error(RegexpError)

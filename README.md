@@ -115,6 +115,7 @@ The metrics file contains these fields.
 | `reason` | Why the full suite runs, or `null` for a selection. |
 | `reason_code` | `not_merge_request`, `missing_map`, `stale_map`, `label`, `title`, `commit_message`, `changed_file_limit`, `path`, or `forced` for a full run, otherwise `null`. |
 | `changed_file_count` | Number of changed files used for selection. |
+| `unmatched_file_count` | Number of changed files for which the prediction found no test, or `null` without a prediction. See [changed files without tests](docs/configuration.md#changed-files-without-tests). |
 | `selected_spec_count` | Number of test files that run. A full run counts every discovered test file. |
 | `total_spec_count` | Number of test files matching `spec_glob`. |
 | `spec_ratio` | `selected_spec_count` divided by `total_spec_count`. |
@@ -196,6 +197,7 @@ The selection report contains the metrics fields and these fields.
 | `prediction` | The map's selection ignoring full-run rules: `specs`, `spec_count`, `spec_ratio`, and `time_ratio` with `--junit-dir`. It matches `selected_specs` for a selection and is `null` when the map is missing or stale, outside merge requests, or when computing it failed. |
 | `prediction_error` | Why computing the prediction failed during a full run, otherwise `null`. The full run proceeds. |
 | `matches` | Per changed file, how many of the prediction's specs came from the map, static mappings, or the file itself. Present when `prediction` is present. |
+| `unmatched_files` | Changed files for which the prediction found no test, excluding test files, `full_run.paths`, and `unrelated_paths`. `null` without a prediction. |
 | `changed_files_source` | `ci` when the CI adapter supplied the changed files, `file` for `--changed-files-from`, or `base` for `--base`. |
 | `base_sha` | The full SHA that `--base` resolved to, otherwise `null`. |
 

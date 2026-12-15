@@ -28,6 +28,7 @@ module RailsTia
         'tokens' => [],
       },
       'static_mapping' => [],
+      'unrelated_paths' => [],
       'described_class' => { 'enabled' => true },
       'rails' => {
         'enabled' => 'auto',
@@ -79,6 +80,7 @@ module RailsTia
         end
         FULL_RUN_LISTS.each { |key| validate_string_list!("full_run.#{key}", full_run[key]) if full_run.key?(key) }
       end
+      validate_string_list!('unrelated_paths', raw['unrelated_paths']) if raw.key?('unrelated_paths')
       gitlab = raw.dig('ci', 'gitlab') if raw['ci'].is_a?(Hash)
       if gitlab.is_a?(Hash)
         if gitlab.key?('map_artifact_glob')
@@ -155,6 +157,10 @@ module RailsTia
     def full_run_path?(path)
       full_run_paths.any? { |pattern| File.fnmatch?(pattern, path, FNMATCH_FLAGS) } &&
         dig('full_run', 'exclude_paths').none? { |pattern| File.fnmatch?(pattern, path, FNMATCH_FLAGS) }
+    end
+
+    def unrelated_path?(path)
+      @data.fetch('unrelated_paths').any? { |pattern| File.fnmatch?(pattern, path, FNMATCH_FLAGS) }
     end
 
     def absolute(path)

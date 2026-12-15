@@ -5,9 +5,9 @@ RSpec.describe RailsTia::Metrics do
     RailsTia::Configuration.new({ 'spec_glob' => 'spec/**/*_spec.rb' }, root: root)
   end
 
-  def result(specs:, full_run: false, reason: nil, sources: %w(app/x.rb), prediction: nil)
+  def result(specs:, full_run: false, reason: nil, sources: %w(app/x.rb), prediction: nil, unmatched_files: nil)
     RailsTia::Predictor::Result.new(full_run: full_run, reason: reason, specs: specs, sources: sources,
-                                    prediction: prediction)
+                                    prediction: prediction, unmatched_files: unmatched_files)
   end
 
   it 'reports the fraction of spec files selected' do
@@ -68,6 +68,31 @@ RSpec.describe RailsTia::Metrics do
 
       expect(metrics.to_h).to include('reason_code' => nil, 'map_id' => nil, 'map_commit_sha' => nil,
                                       'map_generated_at' => nil, 'map_run_id' => nil)
+    end
+  end
+
+  it 'counts changed files without specs and names the first five on standard error' do
+    with_project(SPECS) do |root|
+      files = (1..7).map { |i| "lib/#{i}.rb" }
+      metrics = described_class.new(config: config_for(root), result: result(specs: [], unmatched_files: files))
+
+      expect(metrics.to_h).to include('unmatched_file_count' => 7)
+      expect(metrics.summary.lines.last).to eq(
+        '[rails_tia] No specs found for 7 changed files: lib/1.rb, lib/2.rb, lib/3.rb, lib/4.rb, lib/5.rb and 2 more',
+      )
+      single = described_class.new(config: config_for(root), result: result(specs: [], unmatched_files: %w(lib/1.rb)))
+      expect(single.summary.lines.last).to eq('[rails_tia] No specs found for 1 changed file: lib/1.rb')
+    end
+  end
+
+  it 'adds no summary line and a null count when every changed file has specs or there is no prediction' do
+    with_project(SPECS) do |root|
+      [[], nil].each do |files|
+        metrics = described_class.new(config: config_for(root), result: result(specs: SPECS.first(1), unmatched_files: files))
+
+        expect(metrics.to_h).to include('unmatched_file_count' => files&.size)
+        expect(metrics.summary.lines.size).to eq(1)
+      end
     end
   end
 
