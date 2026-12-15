@@ -12,6 +12,7 @@
 
 require 'fileutils'
 require 'pathname'
+require 'uri'
 require 'yaml'
 
 ROOT = Pathname.new(File.expand_path('..', __dir__))
@@ -123,6 +124,14 @@ class Page
   def lang = language_of(source)
 end
 
+# GitHub resolves both raw and percent-encoded fragments, such as
+# #%E8%A8%AD%E5%AE%9A for a heading named 設定.
+def heading_id(anchor)
+  URI.decode_uri_component(anchor)
+rescue ArgumentError
+  anchor
+end
+
 def rewrite_target(target, page, pages)
   return target if target.match?(%r{\A([a-z][a-z0-9+.-]*:|/)}i)
 
@@ -138,7 +147,7 @@ def rewrite_target(target, page, pages)
     end
 
   linked = pages[repo_path]
-  if linked && anchor && !linked.slugs.include?(anchor)
+  if linked && anchor && !linked.slugs.include?(heading_id(anchor))
     abort "#{page.source}: link to #{target} names a missing heading"
   end
   return target if path.empty?
