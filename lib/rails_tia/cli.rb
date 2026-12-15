@@ -126,7 +126,7 @@ module RailsTia
       report&.write do
         data.merge(
           'changed_files' => result.sources, 'selected_specs' => result.specs,
-          'forced' => result.forced?, 'matches' => result.matches,
+          'forced' => result.forced?, 'matches' => result.matches, 'unmatched_files' => result.unmatched_files,
           'prediction' => prediction, 'prediction_error' => result.prediction_error,
           'changed_files_source' => source, 'base_sha' => base_sha,
         )

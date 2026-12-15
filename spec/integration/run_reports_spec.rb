@@ -90,6 +90,7 @@ RSpec.describe 'CI run reports' do
     expect(selection.fetch('matches').fetch('answer.rb')).to eq(
       'mapped_specs' => 1, 'static_specs' => 0, 'changed_spec' => false,
     )
+    expect(selection).to include('unmatched_files' => [], 'unmatched_file_count' => 0)
 
     FileUtils.mkdir_p(File.join(@root, 'junit'))
     File.write(File.join(@root, 'junit/a.xml'), '<testsuite/>')
@@ -143,9 +144,13 @@ RSpec.describe 'CI run reports' do
     expect(cli(*args, overrides: { 'RAILS_TIA_REPORT_DIR' => '' }).first).to be_empty
     map_id = Digest::SHA256.hexdigest(Zlib::GzipReader.open(map_path, &:read))
     expect(JSON.parse(File.read(File.join(@root, 'tmp/rails_tia/metrics.json')))).to include('map_id' => map_id)
-    expect(cli(*args).first).to be_empty
+    stdout, stderr, = cli(*args)
+    expect(stdout).to be_empty
+    expect(stderr.lines.last).to eq("[rails_tia] No specs found for 1 changed file: unused.rb\n")
     expect(records('select').values).to include(a_hash_including('full_run' => false, 'selected_specs' => [],
-                                                                  'selected_spec_count' => 0))
+                                                                  'selected_spec_count' => 0,
+                                                                  'unmatched_files' => ['unused.rb'],
+                                                                  'unmatched_file_count' => 1))
     stdout, _, status = cli('select', '--changed-files-from', 'absent')
     expect(status.exitstatus).to eq(1)
     expect(stdout).to be_empty

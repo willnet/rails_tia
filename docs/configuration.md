@@ -75,6 +75,16 @@ For example, append these rules to the generated `static_mapping` list to cover 
   test_glob: 'spec/system/**/*_spec.rb'
 ```
 
+## Changed files without tests
+
+When `select` computes a prediction, it lists the changed files for which the prediction found no test in the map, static mappings, or the file itself. Standard error names the first five, the metrics file records `unmatched_file_count`, and the [selection report](../README.md#run-history) lists them as `unmatched_files`. Changed test files and files matching `full_run.paths` are never listed. A deleted file is listed when none of its tests remain. For any other listed file, add a static mapping when tests exercise it, a full-run path when its change can affect the whole suite, or an `unrelated_paths` entry when it needs no tests.
+
+| Key | Default | Purpose |
+| --- | --- | --- |
+| `unrelated_paths` | `[]` | Project-relative globs for changed files that need no tests, matched like `full_run.paths`. For example, `'**/*.md'` matches Markdown files at any depth and `'*.md'` only at the project root. Matching files are left out of the list. Each entry must be a non-empty string. |
+
+`unrelated_paths` affects only this list. It does not change the selection, and matching files still count toward `full_run.max_changed_files` and can match other full-run rules.
+
 ## Dependency tracking
 
 These settings apply during map collection.

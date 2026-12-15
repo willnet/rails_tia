@@ -1,5 +1,3 @@
-require 'set'
-
 module RailsTia
   # Select spec files affected by a list of changed files.
   #
@@ -12,7 +10,7 @@ module RailsTia
   # computed and returned separately so a full run can be audited against what the map would have selected.
   class Predictor
     Result = Struct.new(:full_run, :reason, :reason_code, :forced, :matches, :specs, :sources,
-                        :prediction, :prediction_error, keyword_init: true) do
+                        :prediction, :prediction_error, :unmatched_files, keyword_init: true) do
       def full_run? = !!full_run
       def forced? = !!forced
     end
@@ -31,17 +29,18 @@ module RailsTia
       common = { reason: reason, reason_code: reason_code, forced: context.force_full_run?, sources: context.changed_files }
       return full_run(context, trace, **common) if reason
 
-      specs, matches = predict(context, trace)
-      Result.new(full_run: false, matches: matches, specs: specs, prediction: specs, **common)
+      specs, matches, unmatched = predict(context, trace)
+      Result.new(full_run: false, matches: matches, specs: specs, prediction: specs, unmatched_files: unmatched,
+                 **common)
     end
 
     private
 
     def full_run(context, trace, **common)
-      prediction = matches = error = nil
+      prediction = matches = unmatched = error = nil
       unless UNPREDICTABLE_REASONS.include?(common[:reason_code])
         begin
-          prediction, matches = predict(context, trace)
+          prediction, matches, unmatched = predict(context, trace)
         rescue StandardError => e
           # Every spec runs regardless, so a failure to record the prediction must not fail the job.
           error = "#{e.class}: #{e.message}"
@@ -49,39 +48,38 @@ module RailsTia
         end
       end
       Result.new(full_run: true, specs: @config.all_specs, matches: matches, prediction: prediction,
-                 prediction_error: error, **common)
+                 prediction_error: error, unmatched_files: unmatched, **common)
     end
 
     def predict(context, trace)
       @static_mapping ||= StaticMapping.new(@config.static_mapping_rules, root: @config.root)
-      specs = Set.new
+      exists = Hash.new { |cache, spec| cache[spec] = File.exist?(File.join(@config.root, spec)) }
       glob_cache = {}
-      static_by_source = {} if trace
-      context.changed_files.each do |path|
+      matches = {} if trace
+      unmatched = []
+
+      context.changed_files.uniq.each do |path|
         static = @static_mapping.candidates_for(path, glob_cache: glob_cache)
-        specs.merge(@map.specs_for(path)).merge(static)
-        specs << path if spec_file?(path)
-        static_by_source[path] = static if trace
+        mapped_count = @map.specs_for(path).count { |spec| exists[spec] }
+        static_count = static.count { |spec| exists[spec] }
+        is_spec = spec_file?(path)
+        changed_spec = is_spec && exists[path]
+        if trace
+          matches[path] = { mapped_specs: mapped_count, static_specs: static_count, changed_spec: changed_spec }
+        end
+
+        next if mapped_count.positive? || static_count.positive? || is_spec
+        next if @config.full_run_path?(path) || @config.unrelated_path?(path)
+
+        unmatched << path
       end
 
-      specs.keep_if { |spec| File.exist?(File.join(@config.root, spec)) }
-      matches = match_counts(static_by_source, specs) if trace
-      [specs.sort, matches]
+      specs = exists.filter_map { |spec, present| spec if present }
+      [specs.sort, matches, unmatched.sort]
     end
 
     def spec_file?(path)
       File.fnmatch?(@config.spec_glob, path, Configuration::FNMATCH_FLAGS)
-    end
-
-    def match_counts(static_by_source, selected)
-      static_by_source.to_h do |source, static|
-        counts = {
-          mapped_specs: @map.specs_for(source).count { |spec| selected.include?(spec) },
-          static_specs: static.count { |spec| selected.include?(spec) },
-          changed_spec: spec_file?(source) && selected.include?(source),
-        }
-        [source, counts]
-      end
     end
   end
 end

@@ -21,6 +21,7 @@ module RailsTia
         'reason' => @result.reason,
         'reason_code' => @result.reason_code,
         'changed_file_count' => @result.sources.size,
+        'unmatched_file_count' => @result.unmatched_files&.size,
         'selected_spec_count' => @result.specs.size,
         'total_spec_count' => all_specs.size,
         'spec_ratio' => ratio(@result.specs.size, all_specs.size),
@@ -49,6 +50,12 @@ module RailsTia
     end
 
     def summary(data = to_h, prediction: nil)
+      [selection_summary(data, prediction), unmatched_summary].compact.join("\n")
+    end
+
+    private
+
+    def selection_summary(data, prediction)
       if data['full_run']
         line = "[rails_tia] Full run: #{data['reason']} (#{data['total_spec_count']} specs)"
         return line if prediction.nil?
@@ -66,7 +73,14 @@ module RailsTia
       end
     end
 
-    private
+    def unmatched_summary
+      files = @result.unmatched_files
+      return nil if files.nil? || files.empty?
+
+      sample = files.first(Fallback::SAMPLE_SIZE).join(', ')
+      suffix = files.size > Fallback::SAMPLE_SIZE ? " and #{files.size - Fallback::SAMPLE_SIZE} more" : ''
+      "[rails_tia] No specs found for #{files.size} changed #{files.size == 1 ? 'file' : 'files'}: #{sample}#{suffix}"
+    end
 
     def all_specs
       @all_specs ||= @config.all_specs

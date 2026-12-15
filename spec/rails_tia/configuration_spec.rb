@@ -29,6 +29,17 @@ RSpec.describe RailsTia::Configuration do
       .not_to raise_error
   end
 
+  it 'matches unrelated_paths and rejects a value that is not a list of non-empty strings' do
+    config = described_class.new({ 'unrelated_paths' => %w(*.txt docs/**/*) })
+
+    expect(config.unrelated_path?('NOTES.txt')).to be(true)
+    expect(config.unrelated_path?('docs/guides/setup.md')).to be(true)
+    expect(config.unrelated_path?('app/NOTES.txt')).to be(false)
+    expect(described_class.new({}).unrelated_path?('NOTES.txt')).to be(false)
+    expect { described_class.new({ 'unrelated_paths' => '*.md' }) }
+      .to raise_error(RailsTia::Error, /unrelated_paths must be a list of non-empty strings/)
+  end
+
   it 'leaves paths matching full_run.exclude_paths out of the full-run paths' do
     config = described_class.new({ 'full_run' => { 'paths' => %w(config/**/*), 'exclude_paths' => %w(config/locales/**/*) } })
 
