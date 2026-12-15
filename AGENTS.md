@@ -2,15 +2,15 @@
 
 ## Documentation
 
-Write all repository documentation in English. Use English for commit messages and for pull request titles and descriptions.
+Write repository documentation in English. The README and the guides in `docs/` also have Japanese translations in `README.ja.md` and `docs/ja/`. The English files are the source. Use English for commit messages and for pull request titles and descriptions.
 
 - `README.md` introduces rails_tia, shows how to get started, and links to the user guides in `docs/`.
 - `docs/design.md` explains the current design and the reasons behind it.
 - `AGENTS.md` gives contributors and agents instructions for changing the repository.
 
-Update the relevant guide when user-facing behavior or configuration changes. Update the README when the overview or first steps change. When a design decision changes, document the decision and its rationale in the design notes.
+Update the relevant guide when user-facing behavior or configuration changes. Update the README when the overview or first steps change. When a design decision changes, document the decision and its rationale in the design notes. Update the Japanese translation in the same change. Translated pages link to the other translated pages and to their translated heading anchors.
 
-The Pages workflow publishes the README and `docs/*.md` to GitHub Pages from `main`. `pages/build.rb` stages them for Jekyll. It rewrites links between published pages to their HTML paths and links to other repository files to GitHub. A relative link to a missing file fails the build. Add a new guide to `NAV_ORDER` in that script to place it in the site navigation; otherwise it is appended at the end. To preview the site, run `ruby pages/build.rb tmp/pages` and build `tmp/pages` with the `github-pages` gem.
+The Pages workflow publishes the README, `docs/*.md`, and their Japanese translations to GitHub Pages from `main`. Japanese pages are served under `/ja/`, and each page links to its counterpart in the other language. `pages/build.rb` stages them for Jekyll. It rewrites links between published pages to their HTML paths and links to other repository files to GitHub. A relative link to a missing file or heading, or a page without a counterpart in the other language, fails the build. Add a new guide to `NAV_ORDER` in that script to place it in the site navigation; otherwise it is appended at the end. To preview the site, run `ruby pages/build.rb tmp/pages` and build `tmp/pages` with the `github-pages` gem.
 
 ## Development and verification
 

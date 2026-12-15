@@ -9,6 +9,14 @@
   padding-bottom: 16px;
 }
 
+.site-header-top {
+  align-items: baseline;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  justify-content: space-between;
+}
+
 .site-title {
   color: #1f2328;
   font-size: 20px;
@@ -23,6 +31,17 @@
 }
 
 .site-nav a[aria-current="page"] {
+  color: #1f2328;
+  font-weight: 600;
+}
+
+.language-switch {
+  display: flex;
+  font-size: 14px;
+  gap: 12px;
+}
+
+.language-switch [aria-current="page"] {
   color: #1f2328;
   font-weight: 600;
 }

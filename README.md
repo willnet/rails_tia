@@ -1,5 +1,7 @@
 # rails_tia
 
+English | [日本語](README.ja.md)
+
 rails_tia helps Rails projects run fewer tests on pull and merge requests. A full RSpec or Minitest run on the default branch builds a map of which project files each test uses. On a branch, `rails-tia select` looks up the changed files in that map and prints the test files to pass to your runner.
 
 > rails_tia is under active development. Its command-line interface and configuration options may change between releases.
