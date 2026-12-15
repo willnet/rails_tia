@@ -57,7 +57,7 @@ The job token cannot read merge request diffs, so `select` gets changed files fr
 
 ## How `map fetch` chooses a pipeline
 
-`map fetch` checks up to `map_pipeline_candidates` (default 10) of the newest pipelines for the configured ref and sources, whatever their status. It uses the newest one whose map jobs all succeeded and whose maps are valid. A pipeline canceled or failed after its map jobs finished still provides a map, which matters when new pushes often cancel running pipelines.
+`map fetch` checks up to `map_pipeline_candidates` (default 10) of the newest pipelines for the configured ref and sources, whatever their status. It uses the newest one whose map jobs all succeeded and whose maps are valid. A pipeline canceled or failed after its map jobs finished still provides a map, which matters when new pushes often cancel running pipelines. `select` records the ID of the pipeline that generated the map as `map_run_id` in the [metrics file](../README.md#select-and-run-tests).
 
 It skips a candidate, printing the reason on standard error, when:
 

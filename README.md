@@ -113,10 +113,15 @@ The metrics file contains these fields.
 | --- | --- |
 | `full_run` | Whether `select` printed `full_run_token`. |
 | `reason` | Why the full suite runs, or `null` for a selection. |
+| `reason_code` | `not_merge_request`, `missing_map`, `stale_map`, `label`, `title`, `commit_message`, `changed_file_limit`, `path`, or `forced` for a full run, otherwise `null`. |
 | `changed_file_count` | Number of changed files used for selection. |
 | `selected_spec_count` | Number of test files that run. A full run counts every discovered test file. |
 | `total_spec_count` | Number of test files matching `spec_glob`. |
 | `spec_ratio` | `selected_spec_count` divided by `total_spec_count`. |
+| `map_id` | SHA-256 digest of the uncompressed JSON of the map at `map.path`, or `null` when no file exists there. The [run history](#run-history) archives merged maps under this ID. |
+| `map_commit_sha` | The commit the map was generated for, or `null` when no file exists at `map.path` or the map was generated outside CI. |
+| `map_generated_at` | When the map was generated, taking the oldest of its fragments, or `null` when no file exists at `map.path` or the map has no generation time. |
+| `map_run_id` | The CI run that generated the map (`GITHUB_RUN_ID` or `CI_PIPELINE_ID`), or `null` when no file exists at `map.path`, the map was generated outside CI, or its fragments come from different runs. |
 | `estimated_seconds`, `total_estimated_seconds`, `time_ratio` | JUnit-based durations of the tests that run and of all tests, and their ratio. Present only with `--junit-dir`. |
 
 ### Local Git and explicit changes
@@ -187,7 +192,6 @@ The selection report contains the metrics fields and these fields.
 | Field | Meaning |
 | --- | --- |
 | `selected_specs` | Test files that run. A full run lists every discovered test file. |
-| `reason_code` | `not_merge_request`, `missing_map`, `stale_map`, `label`, `title`, `commit_message`, `changed_file_limit`, `path`, or `forced` for a full run, otherwise `null`. |
 | `forced` | Whether `RAILS_TIA_FORCE_FULL_RUN` forced a full run (`1` or `true`). `reason_code` reports another rule when one also applies. |
 | `prediction` | The map's selection ignoring full-run rules: `specs`, `spec_count`, `spec_ratio`, and `time_ratio` with `--junit-dir`. It matches `selected_specs` for a selection and is `null` when the map is missing or stale, outside merge requests, or when computing it failed. |
 | `prediction_error` | Why computing the prediction failed during a full run, otherwise `null`. The full run proceeds. |

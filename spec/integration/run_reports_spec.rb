@@ -59,6 +59,7 @@ RSpec.describe 'CI run reports' do
     expect(status).to be_success, err
     merged = records('map_merge').values.fetch(0)
     expect(merged.fetch('fragment_ids')).to eq([worker.fetch('fragment_id')])
+    expect(merged).to include('map_commit_sha' => 'tested-sha', 'map_run_id' => '42')
     id = merged.fetch('map_id')
     archive = File.join(@reports, 'maps', "#{id}.json.gz")
     expect(merged.fetch('timings_seconds').fetch('archive_map')).to be >= 0
@@ -82,6 +83,10 @@ RSpec.describe 'CI run reports' do
     path, selection = records('select').first
     expect(selection).to include('map_id' => id, 'changed_files' => ['answer.rb'], 'spec_ratio' => 0.5,
                                  'changed_files_source' => 'file', 'base_sha' => nil)
+    map_fields = { 'reason_code' => nil, 'map_id' => id, 'map_commit_sha' => 'tested-sha',
+                   'map_generated_at' => merged.fetch('generated_at'), 'map_run_id' => '42' }
+    expect(selection).to include(map_fields)
+    expect(JSON.parse(File.read(File.join(@root, 'tmp/rails_tia/metrics.json')))).to include(map_fields)
     expect(selection.fetch('matches').fetch('answer.rb')).to eq(
       'mapped_specs' => 1, 'static_specs' => 0, 'changed_spec' => false,
     )
@@ -131,10 +136,13 @@ RSpec.describe 'CI run reports' do
 
     expect(cli(*args).first).to eq("spec\n")
     expect(records('select').values.first).to include('full_run' => true, 'reason_code' => 'missing_map',
-                                                      'map_id' => nil, 'matches' => nil,
+                                                      'map_id' => nil, 'map_run_id' => nil, 'matches' => nil,
                                                       'selected_spec_count' => 1, 'total_spec_count' => 1)
-    RailsTia::Map.new(generated_at: Time.now).add('spec/sample_spec.rb', ['other.rb'])
+    map_path = RailsTia::Map.new(generated_at: Time.now).add('spec/sample_spec.rb', ['other.rb'])
       .dump(File.join(@root, 'tmp/rails_tia/map.json.gz'))
+    expect(cli(*args, overrides: { 'RAILS_TIA_REPORT_DIR' => '' }).first).to be_empty
+    map_id = Digest::SHA256.hexdigest(Zlib::GzipReader.open(map_path, &:read))
+    expect(JSON.parse(File.read(File.join(@root, 'tmp/rails_tia/metrics.json')))).to include('map_id' => map_id)
     expect(cli(*args).first).to be_empty
     expect(records('select').values).to include(a_hash_including('full_run' => false, 'selected_specs' => [],
                                                                   'selected_spec_count' => 0))

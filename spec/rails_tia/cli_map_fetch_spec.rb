@@ -1,8 +1,8 @@
 require 'rails_tia/cli'
 
 RSpec.describe 'Spec selection after map fetch' do
-  def write_map(path, time, source)
-    map = RailsTia::Map.new(generated_at: time)
+  def write_map(path, time, source, run_id: nil)
+    map = RailsTia::Map.new(generated_at: time, run_id: run_id)
     map.add('spec/a_spec.rb', [source])
     map.dump(path)
   end
@@ -46,7 +46,7 @@ RSpec.describe 'Spec selection after map fetch' do
     allow(ENV).to receive(:[]).with('RAILS_TIA_REPORT_DIR').and_return('history')
     write_map(@config.map_path, Time.now, 'lib/old.rb')
     fragment = File.join(@root, 'download/new.json.gz')
-    write_map(fragment, Time.now, 'lib/new.rb')
+    write_map(fragment, Time.now, 'lib/new.rb', run_id: '1201')
     allow(@adapter).to receive(:fetch_map_fragments).and_return([fragment])
 
     expect(RailsTia::Cli.start(['map', 'fetch', '--root', @root])).to eq(0)
@@ -57,6 +57,7 @@ RSpec.describe 'Spec selection after map fetch' do
     merged = JSON.parse(File.read(Dir.glob(File.join(reports, 'map_merge-*.json')).fetch(0)))
     selected = JSON.parse(File.read(Dir.glob(File.join(reports, 'select-*.json')).fetch(0)))
     expect(merged.fetch('map_id')).to eq(selected.fetch('map_id'))
+    expect([merged, selected].map { |report| report.fetch('map_run_id') }).to eq(%w(1201 1201))
   end
 
   it 'preserves the local map and exits with a nonzero status when the adapter cannot fetch fragments' do

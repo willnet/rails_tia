@@ -15,7 +15,7 @@ module RailsTia
 
     class FormatError < StandardError; end
 
-    attr_reader :generated_at, :commit_sha
+    attr_reader :generated_at, :commit_sha, :run_id
 
     class << self
       # Report corrupted files, such as truncated gzip or JSON, as FormatError with the path
@@ -31,16 +31,20 @@ module RailsTia
       end
 
       # Merge fragments produced by parallel_tests processes and CI nodes.
+      # Start from the first fragment, because merging into a blank map would drop its run_id.
       def merge_files(paths, **validation, &on_fragment)
-        paths.reduce(new) do |merged, path|
+        merged = paths.reduce(nil) do |map, path|
           fragment = load(path, &on_fragment)
           fragment.validate_fragment!(path, **validation) unless validation.empty?
+          next fragment if map.nil?
+
           begin
-            merged.merge!(fragment)
+            map.merge!(fragment)
           rescue FormatError => e
             raise FormatError, "Cannot merge #{path}: #{e.message}"
           end
         end
+        merged || new
       end
 
       private
@@ -57,11 +61,12 @@ module RailsTia
       end
     end
 
-    def initialize(generated_at: nil, commit_sha: nil)
+    def initialize(generated_at: nil, commit_sha: nil, run_id: nil)
       @specs = Set.new
       @edges = {}
       @generated_at = generated_at
       @commit_sha = commit_sha
+      @run_id = run_id
     end
 
     def add(spec, sources)
@@ -106,6 +111,8 @@ module RailsTia
       # Use the oldest fragment timestamp to keep freshness checks conservative.
       @generated_at = [@generated_at, other.generated_at].compact.min
       @commit_sha ||= other.commit_sha
+      # Unlike the commit, a missing run ID means the map is not entirely from one CI run.
+      @run_id = nil unless @run_id == other.run_id
       self
     end
 
@@ -149,6 +156,7 @@ module RailsTia
         'format_version' => FORMAT_VERSION,
         'generated_at' => @generated_at&.utc&.iso8601,
         'commit_sha' => @commit_sha,
+        'run_id' => @run_id,
         'specs' => spec_list,
         'sources' => source_list,
         'edges' => source_list.map { |source| @edges[source].map { |spec| spec_index[spec] }.sort },
@@ -184,6 +192,10 @@ module RailsTia
       end
       @generated_at = parse_time(hash['generated_at'])
       @commit_sha = hash['commit_sha']
+      run_id = hash['run_id']
+      raise FormatError, "invalid run_id: #{run_id.inspect}" unless run_id.nil? || run_id.is_a?(String)
+
+      @run_id = run_id
       self
     end
 

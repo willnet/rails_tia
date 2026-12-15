@@ -7,20 +7,27 @@ module RailsTia
   # Always record savings and full-run reasons when using selective execution in CI.
   # When JUnit XML is available, also estimate savings using measured durations.
   class Metrics
-    def initialize(config:, result:, junit_report: nil)
+    def initialize(config:, result:, junit_report: nil, map: nil, map_id: nil)
       @config = config
       @result = result
       @junit_report = junit_report
+      @map = map
+      @map_id = map_id
     end
 
     def to_h
       base = {
         'full_run' => @result.full_run?,
         'reason' => @result.reason,
+        'reason_code' => @result.reason_code,
         'changed_file_count' => @result.sources.size,
         'selected_spec_count' => @result.specs.size,
         'total_spec_count' => all_specs.size,
         'spec_ratio' => ratio(@result.specs.size, all_specs.size),
+        'map_id' => @map_id,
+        'map_commit_sha' => @map&.commit_sha,
+        'map_generated_at' => @map&.generated_at&.utc&.iso8601,
+        'map_run_id' => @map&.run_id,
       }
       base.merge(time_metrics)
     end

@@ -115,17 +115,18 @@ module RailsTia
       context.force_full_run = forced
       report = RunReport.for('select', config)
       map_id = nil
-      map = load_map { |json| map_id = Digest::SHA256.hexdigest(json) if report }
+      map = load_map { |json| map_id = Digest::SHA256.hexdigest(json) }
       result = Predictor.new(config: config, map: map).call(context, trace: !!report)
 
-      metrics = Metrics.new(config: config, result: result, junit_report: junit_report(@options[:junit_dir]))
+      metrics = Metrics.new(config: config, result: result, junit_report: junit_report(@options[:junit_dir]),
+                            map: map, map_id: map_id)
       data = metrics.to_h
       prediction = metrics.prediction
       metrics.write(@options[:metrics] || config.metrics_path, data: data)
       report&.write do
         data.merge(
-          'map_id' => map_id, 'changed_files' => result.sources, 'selected_specs' => result.specs,
-          'reason_code' => result.reason_code, 'forced' => result.forced?, 'matches' => result.matches,
+          'changed_files' => result.sources, 'selected_specs' => result.specs,
+          'forced' => result.forced?, 'matches' => result.matches,
           'prediction' => prediction, 'prediction_error' => result.prediction_error,
           'changed_files_source' => source, 'base_sha' => base_sha,
         )

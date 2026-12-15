@@ -64,7 +64,7 @@ module RailsTia
         counts = map.sources.to_h { |source| [source, map.specs_for(source).size] }
         {
           map_id: measure(:archive_map) { archive_map(json) }, map_commit_sha: map.commit_sha,
-          generated_at: map.generated_at&.utc&.iso8601,
+          generated_at: map.generated_at&.utc&.iso8601, map_run_id: map.run_id,
           fragment_ids: fragment_ids, fragment_count: fragments.size, spec_count: map.specs.size,
           source_count: counts.size, edge_count: counts.values.sum,
           top_sources: counts.sort_by { |source, count| [-count, source] }.first(10).to_h,
@@ -79,7 +79,7 @@ module RailsTia
         schema_version: SCHEMA_VERSION, type: @type, report_id: @id, recorded_at: Time.now.utc.iso8601(6),
         rails_tia_version: VERSION, commit_sha: RailsTia.commit_sha,
         repository: ENV['GITHUB_REPOSITORY'] || ENV['CI_PROJECT_PATH'],
-        run_id: ENV['GITHUB_RUN_ID'] || ENV['CI_PIPELINE_ID'], attempt: ENV['GITHUB_RUN_ATTEMPT'],
+        run_id: RailsTia.run_id, attempt: ENV['GITHUB_RUN_ATTEMPT'],
         job: ENV['GITHUB_JOB'] || ENV['CI_JOB_NAME'], job_id: ENV['CI_JOB_ID'],
         node: ENV['CI_NODE_INDEX'], worker: ENV['TEST_ENV_NUMBER'], pid: Process.pid,
       }.merge(yield)
