@@ -47,7 +47,7 @@ bundle exec rails-tia install-skill --agent claude-code
 
 After upgrading the gem, rerun the same command. It leaves an identical `SKILL.md` untouched. If the contents differ, review any local edits before adding `--force` to replace the file. The installer refuses to write through symbolic links under the project root.
 
-In Codex, ask “Use rails-tia to run the tests affected by my uncommitted changes.” In Claude Code, enter `/rails-tia Run the tests affected by my uncommitted changes`.
+In Codex CLI, enter `$rails-tia Run the tests affected by my uncommitted changes`. In Claude Code, enter `/rails-tia Run the tests affected by my uncommitted changes`.
 
 ## Configuration
 
