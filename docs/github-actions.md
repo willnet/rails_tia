@@ -1,6 +1,6 @@
 # GitHub Actions
 
-Run the full suite on pushes to the target branch and publish its dependency map. Pull requests fetch the map for their exact diff baseline and use it to select tests. Enable the adapter in the application's `.rails_tia.yml`.
+Publish a dependency map on pushes to the target branch. Each pull request fetches the map for its diff baseline. Enable the adapter in the application's `.rails_tia.yml`.
 
 ```yaml
 ci:
@@ -76,13 +76,17 @@ jobs:
           fi
 ```
 
-The default PR checkout needs `fetch-depth: 2` to read the merge commit's parents. For an explicit PR head checkout, use `fetch-depth: 0` so Git can find the merge base. The `labeled` and `unlabeled` events refresh selection when a full-run label changes. To refresh selection when a title edit adds or removes a full-run token, also add the `edited` type. GitHub sends it for body and base branch edits too, so each of those edits also starts a run. For a Minitest application, use the [Minitest collection command](../README.md#minitest) and run the selected paths with `bundle exec ruby bin/rails test "${specs[@]}"`.
+The default PR checkout needs `fetch-depth: 2` for the merge commit's parents. If you check out the PR head directly, use `fetch-depth: 0` so Git can find the merge base.
 
-If no successful workflow run matches the baseline, or the map is missing, expired, or stale, selection requests the full suite. Authentication errors, other API errors, and invalid maps fail the fetch step. If you generate maps on a schedule, set `map_event: schedule`. Pull requests still need a map for their exact baseline to use selective execution.
+The `labeled` and `unlabeled` events pick up full-run label changes. Add `edited` to rerun selection after a title token changes. Body and base branch edits also trigger that event.
+
+For Minitest, replace the RSpec collection step with the [Minitest command](usage.md#minitest) and run selected paths with `bundle exec ruby bin/rails test "${specs[@]}"`.
+
+Selection falls back to the full suite if no successful run matches the baseline or the map is missing, expired, or stale. Authentication errors, other API errors, and invalid maps fail the fetch step. For scheduled generation, set `map_event: schedule`. The exact-baseline requirement still applies.
 
 ## Collect a map across a matrix
 
-Replace the `map` job with the two jobs below under `jobs`. This example splits `spec/**/*_spec.rb` across two workers, with one RSpec process on each worker. Use your existing splitter if your suite uses a different file pattern. Give each job's fragment file and intermediate artifact a distinct name so all fragments reach the merge job. [GitHub artifact transfer example](https://github.com/actions/download-artifact/blob/v4/README.md#download-multiple-filtered-artifacts-to-the-same-directory)
+Under `jobs`, replace `map` with the two jobs below. Each worker runs one RSpec process on its share of `spec/**/*_spec.rb`. Adapt the splitter if your suite uses another pattern. Give every shard a distinct fragment filename and artifact name so the merge job receives them all. See the [artifact transfer example](https://github.com/actions/download-artifact/blob/v4/README.md#download-multiple-filtered-artifacts-to-the-same-directory).
 
 ```yaml
 map-shard:

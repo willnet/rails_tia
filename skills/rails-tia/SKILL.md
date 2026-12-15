@@ -5,7 +5,7 @@ description: Use rails_tia in a Rails application to select or run RSpec or Mini
 
 # Use rails_tia in a Rails application
 
-Work from the application root. Check its test command, `.rails_tia.yml`, and existing CI jobs for the runner, map location, and full-run token. Find the installed gem directory with `bundle info rails_tia --path`. Its `README.md` contains runner commands and `docs/configuration.md` describes settings for that version.
+Work from the application root. Check its test command, `.rails_tia.yml`, and existing CI jobs for the runner, map location, and full-run token. Find the installed gem directory with `bundle info rails_tia --path`. Its `docs/usage.md` contains runner commands and `docs/configuration.md` describes settings for that version.
 
 ## Select tests for a change
 

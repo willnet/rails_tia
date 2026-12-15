@@ -1,0 +1,142 @@
+# Set up and run rails_tia
+
+## Installation
+
+Use Ruby 3.3 or later with Minitest or `rspec-core` (`~> 3.9`). Add rails_tia to your application's Gemfile.
+
+```ruby
+gem 'rails_tia', group: :test
+```
+
+Constant tracking uses Rubydex. Bundler installs it even if tracking is disabled. Building Rubydex from source requires Rust on platforms without a precompiled gem. See the [Rubydex platform packages](https://rubygems.org/gems/rubydex/versions/0.4.4).
+
+Installing the source gem requires make and, on CRuby, a C compiler. For a local path dependency, run `bundle install` and `bundle exec rake compile` in the gem checkout using the Ruby that generates the map.
+
+Run these commands from the application root to install dependencies and generate `.rails_tia.yml`.
+
+```bash
+bundle install
+bundle exec rails-tia init
+```
+
+`init` chooses Minitest when `test/` exists and `spec/` does not. Otherwise it chooses RSpec. Use `--runner minitest` or `--runner rspec` to choose explicitly.
+
+## Configuration
+
+Review the generated `.rails_tia.yml` for your application's layout. Use `full_run.paths` for changes that affect the whole suite and `static_mapping` for files you can match to tests by name. The [configuration reference](configuration.md) covers every setting, its default, and the rules generated for each runner.
+
+If your tests live outside the default directory, set `spec_glob` relative to the project root. For example, `./checks/**/*_spec.rb` and `checks/**/*_spec.rb` select and report the same paths.
+
+## Generate a map
+
+Start with an empty fragment directory (default `tmp/rails_tia/fragments`) and run the full suite from the project root. Load the collector before Rails and `bootsnap/setup` to start coverage and disable Bootsnap's compile cache. If you call `Bootsnap.setup` directly, set `compile_cache_iseq: false` and `compile_cache_yaml: false` during collection.
+
+### RSpec
+
+```bash
+bundle exec ruby -rrails_tia/boot -S rspec \
+  --require rails_tia/formatter --format RailsTia::Formatter
+```
+
+To generate a SimpleCov report in the same run, put `require 'simplecov'` and `SimpleCov.start` in `spec/coverage_setup.rb` and pass `-r./spec/coverage_setup` before `-rrails_tia/boot`. If `rails_helper.rb` starts SimpleCov, move that setup into the shared file and use `require_relative 'coverage_setup'` in the helper. Keep ordinary line coverage enabled, with optional branch coverage. One-shot line coverage is unsupported.
+
+### Minitest
+
+With the Minitest preset, pass `test/` to include system tests.
+
+```bash
+bundle exec ruby -rrails_tia/minitest bin/rails test test/
+```
+
+Use serial execution or Rails process workers. For thread-parallel suites, set `PARALLEL_WORKERS=1`. Tests using `ActiveSupport::Testing::Isolation` cause collection to fail.
+
+Disable SimpleCov during Minitest collection. The collector needs ordinary line counts before tests start and an uninterrupted coverage session until they finish. One-shot coverage, stopping coverage early, or restarting it invalidates collection.
+
+### Merge the fragments
+
+After a successful run, gather the fragments from every node and process in `map.fragment_dir` and merge them into `tmp/rails_tia/map.json.gz` (the default `map.path`).
+
+```bash
+bundle exec rails-tia map merge
+```
+
+Fragment names use `CI_NODE_INDEX` and `TEST_ENV_NUMBER` when set. To customize paths, set `RAILS_TIA_FRAGMENT_PATH` per worker or pass `--fragments DIR` and `--output PATH` to `map merge`. Fragments recorded at different commits fail the merge. A failed test or hook marks the map stale and triggers a full run at selection.
+
+After the first merge, run `bundle exec rails-tia doctor` to check your configuration, test discovery, map freshness, CI adapter, and static mappings. If a fresh map omits discovered test files, the map check still passes and reports the count and the first five paths.
+
+## Select and run tests
+
+`select` prints one path per line or nothing when no tests match. A missing or stale map, or a matching full-run rule, produces a single `full_run_token` (`spec` for RSpec, `test/` for the Minitest preset). This Bash script preserves paths with spaces, skips an empty selection, and propagates errors.
+
+```bash
+#!/usr/bin/env bash
+set -e
+bundle exec rails-tia select > specs.txt
+[ -s specs.txt ] || exit 0
+
+specs=()
+while IFS= read -r spec; do
+  specs+=("$spec")
+done < specs.txt
+bundle exec rspec "${specs[@]}"
+```
+
+For Minitest, use `bundle exec ruby bin/rails test "${specs[@]}"` on the last line. If you customize `full_run_token`, use a value your runner accepts as one argument, or handle it in your script. Paths containing newlines are unsupported.
+
+To run the full suite temporarily, set `RAILS_TIA_FORCE_FULL_RUN=1` or `true` in CI. Use `0`, `false`, or an empty value to resume selection. Other values raise an error.
+
+`select` sends its summary to standard error and writes metrics to `tmp/rails_tia/metrics.json` by default. Use `--metrics PATH` to change the output file or `--junit-dir DIR` to estimate time savings from JUnit timings. See the [selection metrics](reports.md#selection-metrics) for field definitions.
+
+### Local Git and explicit changes
+
+Outside GitLab, automatic adapter selection uses Git. The Git adapter cannot fetch maps, so generate one locally or copy a merged map to `map.path`. It compares `origin/master...HEAD` by default. Set `RAILS_TIA_DIFF_BASE` to use another base, such as `origin/main`. Fetch enough history to include the common ancestor.
+
+To supply project-relative paths yourself, pass a newline-delimited file or use `-` for standard input.
+
+```bash
+bundle exec rails-tia select --changed-files-from changed-files.txt
+```
+
+Use `--base REV` to compare a commit directly with the checkout (`git diff REV HEAD`). Any local revision works, including a tag or `HEAD~3`. If a full SHA is missing, rails_tia fetches it from `origin`, preserving shallow clones. This comparison needs no common ancestor. Choose either `--base` or `--changed-files-from` per invocation.
+
+For applications in a repository subdirectory, `--base` and the GitLab adapter restrict the diff to the project root (the working directory or `--root`) and return paths relative to it.
+
+## CI integration
+
+GitLab selects tests on `merge_request_event` and GitHub Actions on `pull_request`. Other events run the full suite. The Git adapter, `--changed-files-from`, and `--base` select tests regardless of event. For map publishing and retrieval, see the guide for your CI service.
+
+- [GitLab CI](gitlab-ci.md)
+- [GitHub Actions](github-actions.md)
+
+## Tracking and limitations
+
+- **Ruby code.** Line coverage links tests to the code they execute. Constant tracking also links an executed reader, such as a method that reads `Config::LIMIT`, to the constant's definition. Reopened classes and unexecuted code can still need static rules.
+- **Preloaded classes.** ActiveRecord events identify model definitions. On CRuby, allocating an object can also identify its class, such as a form with declarative validations. RSpec tracks each named `described_class` and its ancestors.
+- **Views.** ActionView tracks rendered templates, partials, and layouts. Caches can hide nested renders. Disable caching during collection or cover those views with static mappings or full-run paths. New and unrendered templates also need rules.
+- **Services and data files.** Add project files that affect external dependencies to `full_run.paths`.
+
+Rails tracking starts automatically when Rails loads. See the [dependency tracking settings](configuration.md#dependency-tracking) for individual switches and collector limits.
+
+## AI agent skill
+
+The gem includes a [rails-tia skill](../skills/rails-tia/SKILL.md) for selecting tests, configuring map collection, and explaining selection results. Install it from your application root.
+
+```bash
+bundle exec rails-tia install-skill
+```
+
+The installer detects the agent from files at the project root. If both or neither match, pass `--agent`. To install for both agents, run both commands below.
+
+| Agent | Project markers | Installation directory |
+| --- | --- | --- |
+| Codex | `AGENTS.md`, `.codex/`, or `.agents/` | `.agents/skills/rails-tia/` |
+| Claude Code | `CLAUDE.md` or `.claude/` | `.claude/skills/rails-tia/` |
+
+```bash
+bundle exec rails-tia install-skill --agent codex
+bundle exec rails-tia install-skill --agent claude-code
+```
+
+Rerun the installer after upgrading the gem. If `SKILL.md` differs, review local edits before using `--force` to replace it. Identical files need no update. The installer rejects symbolic links under the project root.
+
+In Codex CLI, enter `$rails-tia Run the tests affected by my uncommitted changes`. In Claude Code, enter `/rails-tia Run the tests affected by my uncommitted changes`.

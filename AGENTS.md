@@ -4,11 +4,11 @@
 
 Write all repository documentation in English. Use English for commit messages and for pull request titles and descriptions.
 
-- `README.md` covers installation, configuration, usage, CI integration, and limitations for users.
+- `README.md` introduces rails_tia, shows how to get started, and links to the user guides in `docs/`.
 - `docs/design.md` explains the current design and the reasons behind it.
 - `AGENTS.md` gives contributors and agents instructions for changing the repository.
 
-Update the README when a change affects user-facing behavior or configuration. When a design decision changes, document the decision and its rationale in the design notes.
+Update the relevant guide when user-facing behavior or configuration changes. Update the README when the overview or first steps change. When a design decision changes, document the decision and its rationale in the design notes.
 
 ## Development and verification
 
