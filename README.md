@@ -72,7 +72,7 @@ With the Minitest preset, pass `test/` to include system tests.
 bundle exec ruby -rrails_tia/minitest bin/rails test test/
 ```
 
-Map collection supports serial execution and Rails process workers. For thread-parallel suites, set `PARALLEL_WORKERS=1` during collection. Disable SimpleCov and any other tool that stops coverage before Minitest finishes. Tests using `ActiveSupport::Testing::Isolation` cause collection to fail.
+Map collection supports serial execution and Rails process workers. For thread-parallel suites, set `PARALLEL_WORKERS=1` during collection. Disable SimpleCov and any other tool that stops coverage before Minitest finishes or starts it without line counts, such as one-shot line coverage. Missing line counts fail collection before tests run. Tests using `ActiveSupport::Testing::Isolation` cause collection to fail.
 
 ### Merge the fragments
 
