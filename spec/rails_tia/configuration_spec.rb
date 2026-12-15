@@ -11,6 +11,34 @@ RSpec.describe RailsTia::Configuration do
     end
   end
 
+  it 'rejects the former commit message token key so its tokens cannot be ignored' do
+    old = { 'full_run' => { 'commit_message_tokens' => ['[run all tests]'] } }
+
+    expect { described_class.new(old) }.to raise_error(RailsTia::Error, /renamed to full_run.tokens/)
+    expect(described_class.new({ 'full_run' => { 'tokens' => ['[run all tests]'] } }).full_run_tokens)
+      .to eq(['[run all tests]'])
+    expect(described_class.new({}).full_run_tokens).to eq([])
+  end
+
+  it 'rejects full-run lists that are not lists of non-empty strings' do
+    { 'exclude_paths' => 'config/locales/**/*', 'tokens' => [''], 'labels' => [nil], 'paths' => nil }.each do |key, value|
+      expect { described_class.new({ 'full_run' => { key => value } }) }
+        .to raise_error(RailsTia::Error, /full_run.#{key} must be a list of non-empty strings/)
+    end
+    expect { described_class.new({ 'full_run' => { 'tokens' => [], 'exclude_paths' => %w(config/locales/**/*) } }) }
+      .not_to raise_error
+  end
+
+  it 'leaves paths matching full_run.exclude_paths out of the full-run paths' do
+    config = described_class.new({ 'full_run' => { 'paths' => %w(config/**/*), 'exclude_paths' => %w(config/locales/**/*) } })
+
+    expect(config.full_run_path?('config/routes.rb')).to be(true)
+    expect(config.full_run_path?('config/locales/ja.yml')).to be(false)
+    expect(config.full_run_path?('config/locales/admin/en.yml')).to be(false)
+    expect(described_class.new({ 'full_run' => { 'paths' => %w(config/**/*) } }).full_run_path?('config/locales/ja.yml'))
+      .to be(true)
+  end
+
   it 'reads the GitLab artifact path and rejects the former key' do
     config = described_class.new({ 'ci' => { 'gitlab' => { 'map_artifact_path' => 'tmp/rails_tia/node-map.json.gz' } } })
     expect(config.gitlab_options.fetch('map_artifact_path')).to eq('tmp/rails_tia/node-map.json.gz')

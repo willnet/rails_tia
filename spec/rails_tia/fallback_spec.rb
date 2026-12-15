@@ -6,9 +6,10 @@ RSpec.describe RailsTia::Fallback do
       'map' => { 'max_age_days' => 3 },
       'full_run' => {
         'paths' => %w(Gemfile.lock config/**/* db/**/* spec/support/**/* .gitlab/ci/**/*),
+        'exclude_paths' => %w(config/locales/**/*),
         'max_changed_files' => 5,
         'labels' => %w(pipeline:run-all-rspec),
-        'commit_message_tokens' => ['[run-all-rspec]'],
+        'tokens' => ['[run-all-rspec]'],
       },
     })
   end
@@ -47,6 +48,19 @@ RSpec.describe RailsTia::Fallback do
     expect(fallback.decision(context(commit_message: 'fix: handle missing input [run-all-rspec]'))).to match(['commit_message', /commit message/])
   end
 
+  it 'requests a full run when the merge request title contains the full-run marker' do
+    expect(fallback.decision(context(title: 'Draft: upgrade Rails [run-all-rspec]')))
+      .to match(['title', 'Full-run token found in title: [run-all-rspec]'])
+  end
+
+  it 'checks the title after labels and before the commit message' do
+    both = { title: 'Upgrade [run-all-rspec]', commit_message: 'wip [run-all-rspec]' }
+
+    expect(fallback.decision(context(**both)).first).to eq('title')
+    expect(fallback.decision(context(**both, labels: %w(pipeline:run-all-rspec))).first).to eq('label')
+    expect(fallback.decision(context(title: 'Upgrade Rails', commit_message: 'wip [run-all-rspec]')).first).to eq('commit_message')
+  end
+
   it 'requests a full run when the changed file count exceeds the threshold' do
     many = (1..6).map { |i| "app/#{i}.rb" }
 
@@ -69,6 +83,25 @@ RSpec.describe RailsTia::Fallback do
     it 'matches both top-level and nested paths with the same rule' do
       expect(fallback.reason(context(changed_files: %w(config/routes.rb)))).to match(/Full-run path/)
       expect(fallback.reason(context(changed_files: %w(config/routes/api.rb)))).to match(/Full-run path/)
+    end
+
+    it 'does not request a full run for a path matched by an exclusion' do
+      expect(fallback.reason(context(changed_files: %w(config/locales/ja.yml config/locales/admin/en.yml)))).to be_nil
+    end
+
+    it 'applies the other rules to changes that only touch excluded paths' do
+      locales = (1..6).map { |i| "config/locales/#{i}.yml" }
+
+      expect(fallback.decision(context(changed_files: locales)).first).to eq('changed_file_limit')
+      expect(fallback.decision(context(changed_files: locales.first(1), labels: %w(pipeline:run-all-rspec))).first)
+        .to eq('label')
+      expect(fallback.decision(context(changed_files: locales.first(1), title: 'Fix [run-all-rspec]')).first).to eq('title')
+    end
+
+    it 'reports only the changed paths that the exclusions leave' do
+      changed = %w(config/locales/ja.yml config/routes.rb)
+
+      expect(fallback.decision(context(changed_files: changed))).to eq(['path', 'Full-run path changed: config/routes.rb'])
     end
 
     it 'abbreviates the reason when many files match' do

@@ -49,6 +49,8 @@ rails_tia sees only the merge job, so it cannot check that every node's fragment
 
 The adapter selects individual tests only in `merge_request_event` pipelines. Other pipelines run the full suite unless you pass `--changed-files-from` or `--base`. Run `bundle exec rails-tia map fetch` before `select`, and stop the job if it fails.
 
+`select` reads full-run labels from `CI_MERGE_REQUEST_LABELS` and full-run tokens from `CI_MERGE_REQUEST_TITLE` and `CI_COMMIT_MESSAGE`. GitLab starts merge request pipelines when the merge request is created, when a commit is pushed to the source branch, and when you select **Run pipeline**. After changing the labels or the title, run a new pipeline from the merge request's **Pipelines** tab with **Run pipeline**, or push a commit.
+
 The job token cannot read merge request diffs, so `select` gets changed files from Git. The job's image needs `git`, and the repository must be checked out, so do not use `GIT_STRATEGY: none` or `empty`. If the job runs as a user other than the checkout's owner, add the build directory to Git's `safe.directory`.
 
 `select` compares `CI_COMMIT_SHA` with the first set value of `CI_MERGE_REQUEST_PIPELINE_BASE_SHA`, `CI_MERGE_REQUEST_TARGET_BRANCH_SHA`, and `CI_MERGE_REQUEST_DIFF_BASE_SHA`. In merged results pipelines, this excludes changes other merge requests merged into the target branch. If the base commit is missing, `select` fetches it from `origin`. A shallow clone (`GIT_DEPTH`) fetches that commit alone and stays shallow. Renames count as changes to both paths, and deleted paths are included.

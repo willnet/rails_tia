@@ -31,6 +31,15 @@ module RailsTia
         labels.map { |label| label.fetch('name') }
       end
 
+      def title
+        return unless merge_request?
+
+        title = pull_request['title']
+        raise Error, 'Invalid title in the GitHub pull_request event' unless title.nil? || title.is_a?(String)
+
+        title
+      end
+
       def commit_message
         return unless merge_request?
 

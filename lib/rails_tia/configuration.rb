@@ -9,6 +9,7 @@ module RailsTia
   class Configuration
     DEFAULT_PATH = '.rails_tia.yml'.freeze
     FNMATCH_FLAGS = File::FNM_PATHNAME | File::FNM_EXTGLOB
+    FULL_RUN_LISTS = %w(paths exclude_paths labels tokens).freeze
 
     DEFAULTS = {
       'spec_glob' => 'spec/**/*_spec.rb',
@@ -21,9 +22,10 @@ module RailsTia
       },
       'full_run' => {
         'paths' => [],
+        'exclude_paths' => [],
         'max_changed_files' => 300,
         'labels' => [],
-        'commit_message_tokens' => [],
+        'tokens' => [],
       },
       'static_mapping' => [],
       'described_class' => { 'enabled' => true },
@@ -69,6 +71,14 @@ module RailsTia
       raw ||= {}
       @data = deep_merge(DEFAULTS, raw)
       @app_dirs = build_app_dirs
+      full_run = raw['full_run']
+      if full_run.is_a?(Hash)
+        # Ignoring the former key would silently stop its tokens from forcing full runs.
+        if full_run.key?('commit_message_tokens')
+          raise Error, 'full_run.commit_message_tokens was renamed to full_run.tokens, which also matches merge and pull request titles'
+        end
+        FULL_RUN_LISTS.each { |key| validate_string_list!("full_run.#{key}", full_run[key]) if full_run.key?(key) }
+      end
       gitlab = raw.dig('ci', 'gitlab') if raw['ci'].is_a?(Hash)
       if gitlab.is_a?(Hash)
         if gitlab.key?('map_artifact_glob')
@@ -109,7 +119,7 @@ module RailsTia
     def full_run_paths = dig('full_run', 'paths')
     def max_changed_files = dig('full_run', 'max_changed_files')
     def full_run_labels = dig('full_run', 'labels')
-    def full_run_commit_message_tokens = dig('full_run', 'commit_message_tokens')
+    def full_run_tokens = dig('full_run', 'tokens')
 
     def static_mapping_rules = @data.fetch('static_mapping')
     def described_class_enabled? = dig('described_class', 'enabled')
@@ -143,7 +153,8 @@ module RailsTia
     end
 
     def full_run_path?(path)
-      full_run_paths.any? { |pattern| File.fnmatch?(pattern, path, FNMATCH_FLAGS) }
+      full_run_paths.any? { |pattern| File.fnmatch?(pattern, path, FNMATCH_FLAGS) } &&
+        dig('full_run', 'exclude_paths').none? { |pattern| File.fnmatch?(pattern, path, FNMATCH_FLAGS) }
     end
 
     def absolute(path)
@@ -183,6 +194,13 @@ module RailsTia
       end
 
       path
+    end
+
+    # An empty token would match every title and commit message.
+    def validate_string_list!(name, value)
+      return if value.is_a?(Array) && value.all? { |item| item.is_a?(String) && !item.empty? }
+
+      raise Error, "#{name} must be a list of non-empty strings: #{value.inspect}"
     end
 
     def validate_pipeline_source!(value)

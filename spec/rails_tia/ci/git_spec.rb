@@ -37,6 +37,7 @@ RSpec.describe RailsTia::Ci::Git do
     with_repository do |_root, config, map|
       context = described_class.new(config).context
       expect(context.changed_files).to eq([])
+      expect(context.title).to be_nil
       result = RailsTia::Predictor.new(config: config, map: map).call(context)
       expect(result).not_to be_full_run
       expect(result.specs).to eq([])

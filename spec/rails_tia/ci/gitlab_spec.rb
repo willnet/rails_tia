@@ -39,6 +39,15 @@ RSpec.describe RailsTia::Ci::Gitlab do
     end
   end
 
+  describe '#title' do
+    it 'reads the merge request title into the context' do
+      with_env('CI_PIPELINE_SOURCE' => 'push', 'CI_MERGE_REQUEST_TITLE' => 'Upgrade Rails [run all]') do
+        expect(adapter.context.title).to eq('Upgrade Rails [run all]')
+      end
+      with_env('CI_PIPELINE_SOURCE' => 'push', 'CI_MERGE_REQUEST_TITLE' => nil) { expect(adapter.context.title).to be_nil }
+    end
+  end
+
   describe '#changed_files' do
     # Keep commits independent of the developer's signing and identity settings, as in git_spec.rb.
     def git(dir, *arguments)
