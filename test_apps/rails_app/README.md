@@ -1,14 +1,10 @@
 # Rails mapping oracle
 
-This small Rails application checks dependency attribution and test selection against
-handwritten answers. It is a correctness regression fixture, not a performance
-benchmark. It uses Ruby 3.3+, Rails 7.2, RSpec 3.13, Minitest 5.27, and SQLite from the repository's
-root bundle. There is no separate Gemfile or `rspec-rails` dependency. Requests run
-through Rack, routing, controllers, and ERB views without an HTTP server. ActionView
-tracking is verified with Rails 7.2.4; other versions and HAML are not verified.
-In-memory fragment and collection caching are enabled to test warm render paths.
+This Rails app checks which spec files use a source file and which specs a change should select.
 
-From the repository root:
+The fixture uses the root bundle (Ruby 3.3+, Rails 7.2, RSpec 3.13, Minitest 5.27, and SQLite). Rack requests exercise routing, controllers, and ERB views without an HTTP server or `rspec-rails`. In-memory fragment and collection caches exercise warm renders. ActionView checks cover ERB on Rails 7.2.4.
+
+From the repository root, install dependencies and run the integration specs or the full suite.
 
 ```sh
 bundle install
@@ -17,10 +13,7 @@ bundle exec rspec
 bundle exec rake spec
 ```
 
-The ordinary suite discovers only `spec/**/*_spec.rb`. Specs under this application
-run only in child processes of the integration suite. The Minitest integration
-spec runs the tests under `test/` with `bin/rails test` in a temporary copy. It
-checks serial and process-parallel selection, missing workers and thread rejection.
+Default RSpec discovery covers only the repository's `spec/**/*_spec.rb`. The integration suite runs fixture tests in child processes. Its Minitest checks use `bin/rails test` in a temporary copy and cover serial execution, process workers, missing workers, and rejection of thread-parallel collection.
 
 ## Running the application specs directly
 
@@ -51,17 +44,11 @@ bundle exec ruby -I "$repository/lib" -rrails_tia/boot -S rspec \
   --require rails_tia/formatter --format RailsTia::Formatter
 ```
 
-The model is explicitly loaded before the suite starts in every mode. Its class
-contains a validation declaration but no method body. Data resets use raw SQL so
-that unrelated specs do not acquire an Account dependency merely from setup.
-Each process creates its own in-memory schema; each example starts with one named
-record. The application needs no network, external database, or services.
+The fixture preloads Account in every mode. Its validation declaration has no method body. Each process creates an in-memory schema, and each example starts with one named record. Raw SQL resets the data so setup alone creates no Account dependency.
 
 ## Cases and handwritten answers
 
-All expectation paths are relative to the copied application root. Comparisons
-use sets, not execution order or map timestamps. Do not generate the expectation
-files from a collected map.
+Write expectations by hand using paths relative to the copied app. The checks compare sets, ignoring order and map timestamps.
 
 | Cases | Dedicated source / behavior | Expected consumers |
 | --- | --- | --- |
@@ -82,40 +69,22 @@ files from a collected map.
 | V1 | Shared return value and model validation mutations | The specified assertion failures must be selected and fail again in a fresh selected run |
 | V2 | Shared navigation mutation | Both request assertion failures must be selected without a matching static rule |
 
-`expectations/mapping.yml` requires exact dependency sets for dedicated sources,
-checking both missing and extra dependencies. `predictions.yml` checks the final
-Predictor result separately. The template case explicitly strips runtime edges
-to prove the static rule supplies the prediction.
+`expectations/mapping.yml` checks the exact consumers of each dedicated source. `predictions.yml` checks selection, including a template case with runtime edges removed to isolate its static rule.
 
-The runner checks every mapping case in normal and eager modes with `defined`,
-`rand:12`, and `rand:97` ordering. The model comparison runs once more in eager mode with both ActiveRecord
-and object allocation tracking disabled. One process supplies all applicable
-mapping cases for each mode/order pair.
+The runner checks all applicable mapping cases in one process per combination of loading mode (normal or eager) and order (`defined`, `rand:12`, or `rand:97`). An extra eager run disables ActiveRecord and object allocation tracking for the model comparison.
 
-`spec/integration/action_view_mapping_spec.rb` additionally removes all static
-rules and checks normal Rails loading, independent AR/ActionView switches, global
-Rails disablement, and prediction after map dump/load/merge. Real inline and
-external-file renders must preserve ordinary coverage edges without adding
-non-project sources. An internal template symlink checks that changes to either
-the link or its target select both request consumers without static mappings.
-Warm fragment and collection caches explicitly demonstrate
-that nested partial notifications disappear on cache hits. The primary collection
-partial remains visible. Use disabled render caching, explicit static mappings,
-or full-run paths for nested dependencies hidden by cached bodies.
+The [ActionView integration spec](../../spec/integration/action_view_mapping_spec.rb) removes static rules to check normal Rails loading, independent ActiveRecord and ActionView switches, global Rails disablement, and prediction after saving, loading, and merging a map. Inline and external-file renders preserve coverage edges and exclude non-project files. Changing either an internal symlink or its target selects both request specs.
+
+On a warm cache hit, the primary collection partial remains visible, but a nested partial can produce no notification. Disable rendering caches or use static mappings or full-run paths for those hidden dependencies.
 
 ## Mutations and adding cases
 
-`expectations/mutations.yml` describes three independent changes to the same clean
-baseline. Each literal replacement must match exactly once. The baseline full run
-must pass before its map is used. Each mutation gets a fresh copy; its full run
-and selected run use fresh processes and never record a map. RSpec JSON reports
-must show the exact expected assertion failures. Startup errors, syntax errors,
-empty failures, hook errors, and timeouts cannot count as detection. The shared
-service mutation also forbids selecting the unrelated service spec.
+Each case in `expectations/mutations.yml` applies one unique replacement to a fresh copy of the passing baseline. The full and selected runs use separate processes and the pre-change map. Both RSpec JSON reports must identify the exact expected assertion failures. Boot, syntax, and hook errors, timeouts, and empty failure lists invalidate the check. The shared service mutation also checks that the unrelated service spec stays out of the selection.
 
 To add a case:
 
 1. Add a small source and runnable spec that make the dependency understandable.
+   Keep the case reproducible without external services, fixed IDs, sleeps, or wall-clock assumptions.
    Assign dedicated sources to hook/shared-example cases to expose contamination.
 2. Write an explanation and an `exact_specs` set in `mapping.yml`. Use `all` only
    for dependencies intended for every independently discovered spec. Add
@@ -134,33 +103,15 @@ require `spec/support/rails_app_runner.rb`; the parent helper does not autoload 
 
 ## Artifacts and diagnostics
 
-Integration runs use `Dir.mktmpdir` and delete their copies on exit. JSON reports
-and map fragments live under each copy's `tmp/run-N/`; SQLite stays in memory and
-Rails logs go to the null device. Direct map collection uses the configured
-`tmp/rails_tia/fragments/` inside the copy. No generated artifacts belong in this
-fixture or the gem package.
+Integration runs use `Dir.mktmpdir` and remove the copies on exit. Each copy stores JSON reports and fragments under `tmp/run-N/`. SQLite stays in memory and Rails logs go to the null device. Direct collection uses `tmp/rails_tia/fragments/` in the copy.
 
-Each child has a 45-second timeout; a timed-out process group is killed and reaped.
-Runner failures include mode, command, temporary root, exit status, and child
-output. Mapping mismatches include case, mode, source, missing specs, and extra
-specs. Assertion checks include structured results on invalid failures. Parent
-mapping/parallel options and `RUBYOPT` are cleared so earlier runs cannot supply
-fragments or change instrumentation.
+The runner kills and reaps a child process group after 45 seconds. On failure it reports the mode, command, temporary root, output, and exit status when available. Mapping mismatches list missing and extra specs for the case, mode, and source. Invalid assertion failures include structured results. Clearing inherited runner, worker, and `RUBYOPT` settings isolates each run.
 
-This fixture does not claim coverage for inheritance/STI, concerns, bodyless
-non-AR classes, SQL-free model operations, or failed-hook map invalidation. The
-existing formatter hook/loading specs remain in place. It does not compare
-alternative collectors, reproduce historical PRs, assess large-app speed, or
-introduce a separate Rails version matrix.
+The cases above leave inheritance/STI, concerns, bodyless non-ActiveRecord classes, SQL-free model operations, and failed-hook map invalidation outside this fixture's scope. See the separate formatter hook and loading specs for related checks.
 
 ## Local ActionView comparison
 
-On 2026-10-26, Ruby 4.0.7 / Rails 7.2.4 on macOS, an eager-loaded run of this
-fixture (17 examples in 12 spec files, defined order) was compared with
-`rails.action_view` disabled and enabled. All static mappings were removed in
-both runs. Each configuration generated a fresh map before independently
-injecting `V2_shared_partial`; a full run supplied the failing specs for audit.
-JUnit audit input was derived from those validated full-run assertion failures.
+On 2026-10-26, an eager-loaded run on macOS used Ruby 4.0.7 and Rails 7.2.4 (17 examples, 12 spec files, defined order). With static mappings removed, each configuration generated a fresh map before applying `V2_shared_partial`. The full run's verified assertion failures supplied the JUnit audit input.
 
 | Measurement | Disabled | Enabled |
 | --- | ---: | ---: |
@@ -171,6 +122,4 @@ JUnit audit input was derived from those validated full-run assertion failures.
 | Full-run failing specs | 2 | 2 |
 | Audit missed failures | 2 | 0 |
 
-These are single local observations on a small correctness fixture, not a
-performance benchmark or a large application evaluation. Regenerate and audit
-maps in the consuming application to assess its additional dependencies and cost.
+Each column represents one local run. To measure the cost and coverage of ActionView tracking in your application, generate and audit its maps with tracking enabled and disabled.
