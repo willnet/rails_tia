@@ -1,17 +1,30 @@
 <!DOCTYPE html>
-<html lang="en">
+{% assign ja = false %}{% if page.lang == 'ja' %}{% assign ja = true %}{% endif %}
+<html lang="{{ page.lang }}">
   <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
 {% seo %}
+    <link rel="alternate" hreflang="{% if ja %}en{% else %}ja{% endif %}" href="{{ page.alternate_url | absolute_url }}">
     <link rel="stylesheet" href="{{ '/assets/css/style.css' | relative_url }}">
   </head>
   <body>
     <div class="container-lg px-3 my-5">
       <header class="site-header">
-        <a class="site-title" href="{{ '/' | relative_url }}">{{ site.title }}</a>
-        <nav class="site-nav">
-          {% for item in site.data.navigation %}
+        <div class="site-header-top">
+          <a class="site-title" href="{% if ja %}{{ '/ja/' | relative_url }}{% else %}{{ '/' | relative_url }}{% endif %}">{{ site.title }}</a>
+          <nav class="language-switch" aria-label="{% if ja %}言語{% else %}Language{% endif %}">
+            {% if ja %}
+              <a href="{{ page.alternate_url | relative_url }}" hreflang="en" lang="en">English</a>
+              <span aria-current="page">日本語</span>
+            {% else %}
+              <span aria-current="page">English</span>
+              <a href="{{ page.alternate_url | relative_url }}" hreflang="ja" lang="ja">日本語</a>
+            {% endif %}
+          </nav>
+        </div>
+        <nav class="site-nav" aria-label="{% if ja %}ドキュメント{% else %}Documentation{% endif %}">
+          {% for item in site.data.navigation[page.lang] %}
             <a href="{{ item.url | relative_url }}"{% if item.url == page.url %} aria-current="page"{% endif %}>{{ item.title }}</a>
           {% endfor %}
         </nav>
@@ -20,7 +33,7 @@
         {{ content }}
       </main>
       <footer class="site-footer">
-        <a href="{{ site.data.repository.url }}/blob/{{ site.data.repository.revision }}/{{ page.source }}">View this page on GitHub</a>
+        <a href="{{ site.data.repository.url }}/blob/{{ site.data.repository.revision }}/{{ page.source }}">{% if ja %}このページを GitHub で見る{% else %}View this page on GitHub{% endif %}</a>
       </footer>
     </div>
   </body>

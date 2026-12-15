@@ -5,12 +5,14 @@ on:
     branches: [main]
     paths:
       - README.md
+      - README.ja.md
       - docs/**
       - pages/**
       - .github/workflows/pages.yml
   pull_request:
     paths:
       - README.md
+      - README.ja.md
       - docs/**
       - pages/**
       - .github/workflows/pages.yml

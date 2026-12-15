@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
-# Stages the README and docs/ as a Jekyll source directory for GitHub Pages.
+# Stages the README, docs/, and their Japanese translations as a Jekyll source
+# directory for GitHub Pages.
 #
 # Usage: ruby pages/build.rb OUTPUT_DIR
 #
@@ -25,18 +26,44 @@ NAV_ORDER = %w[
   docs/reports.md
   docs/design.md
 ].freeze
+OVERVIEW_TITLES = { 'en' => 'Overview', 'ja' => '概要' }.freeze
 
-def published_paths
+def english_pages
   docs = Dir.chdir(ROOT) { Dir['docs/*.md'] }.sort
   NAV_ORDER.select { |path| ROOT.join(path).file? } | docs
 end
 
+def translation_of(source)
+  source == 'README.md' ? 'README.ja.md' : source.sub(%r{\Adocs/}, 'docs/ja/')
+end
+
+def check_translations(english)
+  translations = english.map { |source| translation_of(source) }
+  missing = translations.reject { |path| ROOT.join(path).file? }
+  orphaned = Dir.chdir(ROOT) { Dir['docs/ja/*.md'] } - translations
+  abort "Missing Japanese translations: #{missing.join(', ')}" if missing.any?
+  abort "Japanese pages without an English original: #{orphaned.join(', ')}" if orphaned.any?
+  translations
+end
+
+def language_of(source)
+  source == 'README.ja.md' || source.start_with?('docs/ja/') ? 'ja' : 'en'
+end
+
 def output_path(source)
-  source == 'README.md' ? 'index.md' : source
+  case source
+  when 'README.md' then 'index.md'
+  when 'README.ja.md' then 'ja/index.md'
+  else source.sub(%r{\Adocs/ja/}, 'ja/docs/')
+  end
 end
 
 def html_path(source)
   output_path(source).sub(/\.md\z/, '.html')
+end
+
+def site_url(source)
+  "/#{html_path(source).delete_suffix('index.html')}"
 end
 
 def repository_url
@@ -52,31 +79,84 @@ def title_of(markdown, source)
   markdown[/^# (.+)$/, 1] or abort "#{source}: missing a level-one heading"
 end
 
-def rewrite_target(target, source, published)
-  return target if target.match?(%r{\A([a-z][a-z0-9+.-]*:|#|/)}i)
+def each_line_outside_fences(markdown)
+  in_fence = false
+  markdown.each_line.map do |line|
+    in_fence = !in_fence if line.match?(/\A\s*(```|~~~)/)
+    in_fence ? line : yield(line)
+  end.join
+end
+
+# Mirrors the heading IDs GitHub generates so that anchors written for GitHub
+# also work on the site. kramdown drops non-ASCII characters from its own IDs
+# and rejects them in {#id}, so headings are written as HTML elements instead.
+def github_slug(heading)
+  text = heading.gsub(/\[([^\]]*)\]\([^)]*\)/, '\1').delete('`*')
+  text.downcase.gsub(/[^\p{L}\p{M}\p{N}\p{Pc} -]/, '').tr(' ', '-')
+end
+
+def add_heading_ids(markdown)
+  counts = Hash.new(0)
+  slugs = []
+  marked = each_line_outside_fences(markdown) do |line|
+    level, heading = line.match(/\A(#+) (.+?)\s*\z/)&.captures
+    next line unless heading
+
+    base = github_slug(heading)
+    slug = counts[base].positive? ? "#{base}-#{counts[base]}" : base
+    counts[base] += 1
+    slugs << slug
+    %(<h#{level.size} id="#{slug}" markdown="span">#{heading}</h#{level.size}>\n)
+  end
+  [marked, slugs]
+end
+
+class Page
+  attr_reader :source, :markdown, :slugs
+
+  def initialize(source)
+    @source = source
+    @markdown, @slugs = add_heading_ids(ROOT.join(source).read)
+  end
+
+  def title = title_of(ROOT.join(source).read, source)
+  def lang = language_of(source)
+end
+
+def rewrite_target(target, page, pages)
+  return target if target.match?(%r{\A([a-z][a-z0-9+.-]*:|/)}i)
 
   path, anchor = target.split('#', 2)
-  resolved = ROOT.join(File.dirname(source), path).cleanpath
-  repo_path = resolved.relative_path_from(ROOT).to_s
-  abort "#{source}: broken link to #{target}" unless resolved.exist? && !repo_path.start_with?('..')
+  repo_path =
+    if path.empty?
+      page.source
+    else
+      resolved = ROOT.join(File.dirname(page.source), path).cleanpath
+      relative = resolved.relative_path_from(ROOT).to_s
+      abort "#{page.source}: broken link to #{target}" unless resolved.exist? && !relative.start_with?('..')
+      relative
+    end
+
+  linked = pages[repo_path]
+  if linked && anchor && !linked.slugs.include?(anchor)
+    abort "#{page.source}: link to #{target} names a missing heading"
+  end
+  return target if path.empty?
 
   rewritten =
-    if published.include?(repo_path)
-      Pathname.new(html_path(repo_path)).relative_path_from(Pathname.new(File.dirname(output_path(source)))).to_s
+    if linked
+      Pathname.new(html_path(repo_path)).relative_path_from(Pathname.new(File.dirname(output_path(page.source)))).to_s
     else
-      "#{repository_url}/#{resolved.directory? ? 'tree' : 'blob'}/#{revision}/#{repo_path}"
+      kind = ROOT.join(repo_path).directory? ? 'tree' : 'blob'
+      "#{repository_url}/#{kind}/#{revision}/#{repo_path}"
     end
   anchor ? "#{rewritten}##{anchor}" : rewritten
 end
 
-def rewrite_links(markdown, source, published)
-  in_fence = false
-  markdown.each_line.map do |line|
-    in_fence = !in_fence if line.match?(/\A\s*(```|~~~)/)
-    next line if in_fence
-
-    line.gsub(/\]\(([^)\s]+)\)/) { "](#{rewrite_target(Regexp.last_match(1), source, published)})" }
-  end.join
+def rewrite_links(page, pages)
+  each_line_outside_fences(page.markdown) do |line|
+    line.gsub(/\]\(([^)\s]+)\)/) { "](#{rewrite_target(Regexp.last_match(1), page, pages)})" }
+  end
 end
 
 output = ARGV.fetch(0) { abort 'Usage: ruby pages/build.rb OUTPUT_DIR' }
@@ -84,24 +164,33 @@ FileUtils.rm_rf(output)
 FileUtils.mkdir_p(output)
 FileUtils.cp_r("#{SKELETON}/.", output)
 
-published = published_paths
-navigation = published.map do |source|
-  markdown = ROOT.join(source).read
-  title = title_of(markdown, source)
-  destination = File.join(output, output_path(source))
+english = english_pages
+alternates = english.zip(check_translations(english)).flat_map { |pair| [pair, pair.reverse] }.to_h
+pages = alternates.keys.to_h { |source| [source, Page.new(source)] }
+
+navigation = Hash.new { |hash, lang| hash[lang] = [] }
+pages.each_value do |page|
+  destination = File.join(output, output_path(page.source))
   FileUtils.mkdir_p(File.dirname(destination))
+  front_matter = {
+    'title' => page.title,
+    'lang' => page.lang,
+    'source' => page.source,
+    'alternate_url' => site_url(alternates.fetch(page.source))
+  }
   # Guide examples contain GitHub Actions expressions such as ${{ github.sha }},
   # which Liquid would otherwise evaluate.
   File.write(destination, <<~PAGE)
-    #{YAML.dump('title' => title, 'source' => source)}---
+    #{YAML.dump(front_matter)}---
     {% raw %}
-    #{rewrite_links(markdown, source, published)}
+    #{rewrite_links(page, pages)}
     {% endraw %}
   PAGE
-  { 'title' => source == 'README.md' ? 'Overview' : title, 'url' => "/#{html_path(source).delete_suffix('index.html')}" }
+  title = page.source.start_with?('README') ? OVERVIEW_TITLES.fetch(page.lang) : page.title
+  navigation[page.lang] << { 'title' => title, 'url' => site_url(page.source) }
 end
 
 FileUtils.mkdir_p(File.join(output, '_data'))
-File.write(File.join(output, '_data/navigation.yml'), YAML.dump(navigation))
+File.write(File.join(output, '_data/navigation.yml'), YAML.dump(navigation.to_h))
 File.write(File.join(output, '_data/repository.yml'),
            YAML.dump('url' => repository_url, 'revision' => revision))
