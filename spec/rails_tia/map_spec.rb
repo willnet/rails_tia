@@ -24,7 +24,7 @@ RSpec.describe RailsTia::Map do
 
   describe 'serialization' do
     let(:map) do
-      described_class.new(generated_at: Time.utc(2026, 9, 1, 3, 0, 0), commit_sha: 'abc123').tap do |m|
+      described_class.new(generated_at: Time.utc(2026, 9, 1, 3, 0, 0), commit_sha: 'abc123', run_id: '1201').tap do |m|
         m.add('spec/a_spec.rb', %w(app/x.rb app/y.rb))
         m.add('spec/b_spec.rb', %w(app/y.rb))
       end
@@ -38,7 +38,12 @@ RSpec.describe RailsTia::Map do
         expect(loaded.specs_for('app/y.rb').to_a).to match_array %w(spec/a_spec.rb spec/b_spec.rb)
         expect(loaded.generated_at).to eq Time.utc(2026, 9, 1, 3, 0, 0)
         expect(loaded.commit_sha).to eq 'abc123'
+        expect(loaded.run_id).to eq '1201'
       end
+    end
+
+    it 'reads a map without a run ID' do
+      expect(described_class.new.load_hash(map.to_h.except('run_id')).run_id).to be_nil
     end
 
     it 'reads an uncompressed map' do
@@ -62,12 +67,14 @@ RSpec.describe RailsTia::Map do
       'truncated gzip data' => "\x1f\x8b\x08\x00broken".b,
       'an invalid generated_at timestamp' => :invalid_time,
       'a non-string generated_at value' => :numeric_time,
+      'a non-string run_id value' => :numeric_run_id,
     }.each do |name, content|
       it "raises a FormatError containing the path for #{name}" do
         Dir.mktmpdir do |dir|
           path = File.join(dir, 'map.json.gz')
           content = JSON.generate(map.to_h.merge('generated_at' => 'yesterday')) if content == :invalid_time
           content = JSON.generate(map.to_h.merge('generated_at' => 0)) if content == :numeric_time
+          content = JSON.generate(map.to_h.merge('run_id' => 1201)) if content == :numeric_run_id
           File.binwrite(path, content)
 
           expect { described_class.load(path) }.to raise_error(described_class::FormatError, /#{Regexp.escape(path)}/)
@@ -97,8 +104,8 @@ RSpec.describe RailsTia::Map do
   end
 
   describe 'merging fragments from one commit' do
-    def fragment(dir, name, commit_sha: 'abc123', generated_at: Time.utc(2026, 9, 5))
-      described_class.new(generated_at: generated_at, commit_sha: commit_sha)
+    def fragment(dir, name, commit_sha: 'abc123', generated_at: Time.utc(2026, 9, 5), run_id: '1201')
+      described_class.new(generated_at: generated_at, commit_sha: commit_sha, run_id: run_id)
         .add("spec/#{name}_spec.rb", ["app/#{name}.rb"]).dump(File.join(dir, "#{name}.json.gz"))
     end
 
@@ -111,6 +118,16 @@ RSpec.describe RailsTia::Map do
         expect(merged.commit_sha).to eq 'abc123'
         expect(merged.generated_at).to eq Time.utc(2026, 9, 1)
         expect(merged.specs).to contain_exactly('spec/a_spec.rb', 'spec/b_spec.rb', 'spec/c_spec.rb')
+      end
+    end
+
+    it 'keeps the run ID only when every fragment has the same one' do
+      Dir.mktmpdir do |dir|
+        same = [fragment(dir, 'a'), fragment(dir, 'b')]
+        expect(described_class.merge_files(same).run_id).to eq '1201'
+        expect(described_class.merge_files(same + [fragment(dir, 'c', run_id: '1202')]).run_id).to be_nil
+        expect(described_class.merge_files(same + [fragment(dir, 'd', run_id: nil)]).run_id).to be_nil
+        expect(described_class.merge_files([fragment(dir, 'e', run_id: nil)] + same).run_id).to be_nil
       end
     end
 

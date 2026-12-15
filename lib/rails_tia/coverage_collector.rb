@@ -10,7 +10,7 @@ module RailsTia
     def initialize
       @config = RailsTia.config
       @root = @config.root.end_with?('/') ? @config.root : "#{@config.root}/"
-      @map = Map.new(generated_at: Time.now, commit_sha: RailsTia.commit_sha)
+      @map = Map.new(generated_at: Time.now, commit_sha: RailsTia.commit_sha, run_id: RailsTia.run_id)
       @report = RunReport.for('map_worker', @config)
       @coverage_calls = 0
       @example_count = 0

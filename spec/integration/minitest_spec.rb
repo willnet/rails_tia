@@ -15,6 +15,7 @@ RSpec.describe 'Minitest map collection' do
       'RAILS_TIA_REPORT_DIR' => File.join(app.root, 'tmp', 'reports'),
       'PARALLEL_WORKERS' => nil, 'DATABASE_URL' => nil, 'RAILS_TIA_CONFIG' => nil,
       'RAILS_TIA_FRAGMENT_PATH' => File.join(app.root, 'tmp', 'fragment.json.gz'),
+      'GITHUB_RUN_ID' => '1201', 'CI_PIPELINE_ID' => nil,
     }
     command = [RbConfig.ruby]
     command << '-rrails_tia/minitest' if collect
@@ -38,6 +39,7 @@ RSpec.describe 'Minitest map collection' do
         expect(report['timings_seconds']['coverage']).to be_positive
         map = fragment(app)
         expect(map.stale?(max_age_days: 1)).to be(false)
+        expect(map.run_id).to eq('1201')
         consumers = %w[test/account_test.rb test/shared_test.rb]
         expect(map.specs.to_a.sort).to eq(consumers + ['test/unrelated_test.rb'])
         expect(map.specs_for('app/services/suite_after.rb')).to eq(map.specs)

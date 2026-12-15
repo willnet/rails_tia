@@ -49,6 +49,28 @@ RSpec.describe RailsTia::Metrics do
     end
   end
 
+  it 'records the reason code and the map used for the selection' do
+    with_project(SPECS) do |root|
+      map = RailsTia::Map.new(generated_at: Time.new(2026, 9, 1, 12, 0, 0, '+09:00'), commit_sha: 'abc123', run_id: '1201')
+      full_run = RailsTia::Predictor::Result.new(full_run: true, reason: 'Full-run label', reason_code: 'label',
+                                                 specs: SPECS, sources: %w(app/x.rb))
+
+      metrics = described_class.new(config: config_for(root), result: full_run, map: map, map_id: 'f00d')
+
+      expect(metrics.to_h).to include('reason_code' => 'label', 'map_id' => 'f00d', 'map_commit_sha' => 'abc123',
+                                      'map_generated_at' => '2026-09-01T03:00:00Z', 'map_run_id' => '1201')
+    end
+  end
+
+  it 'records null map fields without a map' do
+    with_project(SPECS) do |root|
+      metrics = described_class.new(config: config_for(root), result: result(specs: SPECS.first(1)), map: RailsTia::Map.new)
+
+      expect(metrics.to_h).to include('reason_code' => nil, 'map_id' => nil, 'map_commit_sha' => nil,
+                                      'map_generated_at' => nil, 'map_run_id' => nil)
+    end
+  end
+
   it 'writes metrics to a file' do
     with_project(SPECS) do |root|
       config = config_for(root)

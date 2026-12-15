@@ -23,5 +23,9 @@ module RailsTia
     def commit_sha
       ENV['CI_COMMIT_SHA'] || ENV['GITHUB_SHA']
     end
+
+    def run_id
+      ENV['GITHUB_RUN_ID'] || ENV['CI_PIPELINE_ID']
+    end
   end
 end
