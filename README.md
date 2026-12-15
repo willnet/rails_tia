@@ -51,6 +51,8 @@ In Claude Code, enter `/rails-tia Run the tests affected by my uncommitted chang
 
 Review the generated `.rails_tia.yml` for your application's layout. Use `full_run.paths` for changes that affect the whole suite and `static_mapping` for files you can match to tests by name. The [configuration reference](docs/configuration.md) covers every setting, its default, and the rules generated for each runner.
 
+If your tests live outside the default directory, set `spec_glob` relative to the project root. For example, `./checks/**/*_spec.rb` and `checks/**/*_spec.rb` select and report the same paths.
+
 ## Generate a map
 
 From the project root, run the full suite with an empty fragment directory (`tmp/rails_tia/fragments` by default). Load the collector before Rails and `bootsnap/setup` so it can start coverage and disable Bootsnap's compile cache. If you call `Bootsnap.setup` directly, pass `compile_cache_iseq: false` and `compile_cache_yaml: false` during collection.
@@ -118,6 +120,7 @@ The metrics file contains these fields.
 | `unmatched_file_count` | Number of changed files for which the prediction found no test, or `null` without a prediction. See [changed files without tests](docs/configuration.md#changed-files-without-tests). |
 | `selected_spec_count` | Number of test files that run. A full run counts every discovered test file. |
 | `total_spec_count` | Number of test files matching `spec_glob`. |
+| `unmapped_spec_count` | Number of test files matching `spec_glob` that the map does not list, apart from changed test files, or `null` when the map is missing or empty. |
 | `spec_ratio` | `selected_spec_count` divided by `total_spec_count`. |
 | `map_id` | SHA-256 digest of the uncompressed JSON of the map at `map.path`, or `null` when no file exists there. The [run history](#run-history) archives merged maps under this ID. |
 | `map_commit_sha` | The commit the map was generated for, or `null` when no file exists at `map.path` or the map was generated outside CI. |
@@ -156,7 +159,7 @@ bundle exec rails-tia audit --predicted specs.txt --junit tmp/junit
 
 Collect XML from every shard, including failed jobs, in a fresh directory. Each failing testcase needs a project-relative `file` attribute. Pass `--expect-junit FILE` once per expected XML file, relative to that directory, to detect missing shards. Audit exits with status 1 for a missed failure or invalid input.
 
-Run `bundle exec rails-tia doctor` to check configuration, test discovery, map freshness, the CI adapter, and static mappings.
+Run `bundle exec rails-tia doctor` to check configuration, test discovery, map freshness, the CI adapter, and static mappings. The coverage map line also counts discovered test files that the map does not list and names the first five, without failing the check.
 
 ### Audit a failed full run
 
@@ -198,6 +201,7 @@ The selection report contains the metrics fields and these fields.
 | `prediction_error` | Why computing the prediction failed during a full run, otherwise `null`. The full run proceeds. |
 | `matches` | Per changed file, how many of the prediction's specs came from the map, static mappings, or the file itself. Present when `prediction` is present. |
 | `unmatched_files` | Changed files for which the prediction found no test, excluding test files, `full_run.paths`, and `unrelated_paths`. `null` without a prediction. |
+| `unmapped_specs` | Test files matching `spec_glob` that the map does not list, apart from changed test files. The prediction selects them only through static mappings or their own changes. `null` when the map is missing or empty. |
 | `changed_files_source` | `ci` when the CI adapter supplied the changed files, `file` for `--changed-files-from`, or `base` for `--base`. |
 | `base_sha` | The full SHA that `--base` resolved to, otherwise `null`. |
 

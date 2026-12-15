@@ -59,10 +59,18 @@ module RailsTia
 
         # Coverage.start without explicit modes returns line arrays directly.
         lines = counts.is_a?(Array) ? counts : counts[:lines]
-        raise Error, 'RSpec mapping requires cumulative line coverage (lines: true)' unless lines
+        raise Error, coverage_mode_error(counts) unless lines
 
         files[path] = lines
       end
+    end
+
+    def coverage_mode_error(counts)
+      return 'RSpec mapping requires cumulative line coverage (lines: true)' unless counts.key?(:oneshot_lines)
+
+      'RSpec mapping requires cumulative line coverage, but coverage was started with oneshot_lines, ' \
+        'which records only the first execution of each line. If SimpleCov starts coverage, use line ' \
+        'coverage instead of the :oneshot_line criterion or coverage :line, oneshot: true for map generation.'
     end
 
     def project_files(snapshot)

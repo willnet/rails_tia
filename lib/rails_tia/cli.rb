@@ -127,6 +127,7 @@ module RailsTia
         data.merge(
           'changed_files' => result.sources, 'selected_specs' => result.specs,
           'forced' => result.forced?, 'matches' => result.matches, 'unmatched_files' => result.unmatched_files,
+          'unmapped_specs' => metrics.unmapped_specs,
           'prediction' => prediction, 'prediction_error' => result.prediction_error,
           'changed_files_source' => source, 'base_sha' => base_sha,
         )
@@ -341,7 +342,10 @@ module RailsTia
       map = Map.load(config.map_path)
       stale = map.stale?(max_age_days: config.map_max_age_days)
       detail = "#{map.specs.size} specs / #{map.sources.size} sources / generated #{map.generated_at&.utc&.iso8601 || 'unknown'}"
-      [!stale, stale ? "#{detail} (stale)" : detail]
+      detail += ' (stale)' if stale
+      unmapped = map.empty? ? [] : map.unmapped_specs(config.all_specs)
+      detail += " / #{unmapped.size} discovered specs not in the map: #{Fallback.sample(unmapped)}" if unmapped.any?
+      [!stale, detail]
     rescue Map::FormatError => e
       [false, e.message]
     end

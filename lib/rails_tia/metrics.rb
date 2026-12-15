@@ -24,6 +24,7 @@ module RailsTia
         'unmatched_file_count' => @result.unmatched_files&.size,
         'selected_spec_count' => @result.specs.size,
         'total_spec_count' => all_specs.size,
+        'unmapped_spec_count' => unmapped_specs&.size,
         'spec_ratio' => ratio(@result.specs.size, all_specs.size),
         'map_id' => @map_id,
         'map_commit_sha' => @map&.commit_sha,
@@ -41,6 +42,12 @@ module RailsTia
       data = { 'specs' => specs, 'spec_count' => specs.size, 'spec_ratio' => ratio(specs.size, all_specs.size) }
       data['time_ratio'] = time_ratio(specs) if timed?
       data
+    end
+
+    def unmapped_specs
+      return nil if @map.nil? || @map.empty?
+
+      @unmapped_specs ||= @map.unmapped_specs(all_specs) - @result.sources
     end
 
     def write(path = @config.metrics_path, data: to_h)
@@ -77,9 +84,7 @@ module RailsTia
       files = @result.unmatched_files
       return nil if files.nil? || files.empty?
 
-      sample = files.first(Fallback::SAMPLE_SIZE).join(', ')
-      suffix = files.size > Fallback::SAMPLE_SIZE ? " and #{files.size - Fallback::SAMPLE_SIZE} more" : ''
-      "[rails_tia] No specs found for #{files.size} changed #{files.size == 1 ? 'file' : 'files'}: #{sample}#{suffix}"
+      "[rails_tia] No specs found for #{files.size} changed #{files.size == 1 ? 'file' : 'files'}: #{Fallback.sample(files)}"
     end
 
     def all_specs

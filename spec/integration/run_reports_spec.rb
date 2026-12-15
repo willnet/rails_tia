@@ -37,6 +37,20 @@ RSpec.describe 'CI run reports' do
     run_ruby(%w(-rrails_tia/boot -S rspec --require rails_tia/formatter --format RailsTia::Formatter) + args)
   end
 
+  it 'excludes mapped and changed specs from unmapped specs when the glob starts with ./' do
+    File.write(File.join(@root, '.rails_tia.yml'), "spec_glob: ./spec/**/*_spec.rb\n")
+    Dir.mkdir(File.join(@root, 'spec'))
+    %w[mapped changed missing].each { |name| File.write(File.join(@root, "spec/#{name}_spec.rb"), '') }
+    config = RailsTia::Configuration.load(root: @root)
+    RailsTia::Map.new(generated_at: Time.now).add('spec/mapped_spec.rb', ['lib/a.rb']).dump(config.map_path)
+    File.write(File.join(@root, 'changes'), "lib/a.rb\nspec/changed_spec.rb\n")
+
+    out, err, status = cli('select', '--changed-files-from', 'changes')
+    expect(status).to be_success, err
+    expect(out.lines(chomp: true)).to eq %w[spec/changed_spec.rb spec/mapped_spec.rb]
+    expect(records('select').values.fetch(0)).to include('unmapped_specs' => ['spec/missing_spec.rb'], 'unmapped_spec_count' => 1)
+  end
+
   it 'links measured worker output, a replayable map, a selection and a full-suite audit' do
     FileUtils.mkdir_p(File.join(@root, 'spec'))
     File.write(File.join(@root, 'answer.rb'), "def answer\n  6 * 7\nend\n")
@@ -90,7 +104,8 @@ RSpec.describe 'CI run reports' do
     expect(selection.fetch('matches').fetch('answer.rb')).to eq(
       'mapped_specs' => 1, 'static_specs' => 0, 'changed_spec' => false,
     )
-    expect(selection).to include('unmatched_files' => [], 'unmatched_file_count' => 0)
+    expect(selection).to include('unmatched_files' => [], 'unmatched_file_count' => 0,
+                                 'unmapped_specs' => [], 'unmapped_spec_count' => 0)
 
     FileUtils.mkdir_p(File.join(@root, 'junit'))
     File.write(File.join(@root, 'junit/a.xml'), '<testsuite/>')

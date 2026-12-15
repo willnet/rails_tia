@@ -96,6 +96,41 @@ RSpec.describe RailsTia::Metrics do
     end
   end
 
+  it 'lists discovered specs missing from the map, leaving out changed specs' do
+    with_project(SPECS) do |root|
+      map = RailsTia::Map.new(generated_at: Time.now).add('spec/a_spec.rb', %w(app/x.rb)).add('spec/b_spec.rb', [])
+      changed = result(specs: %w(spec/a_spec.rb spec/d_spec.rb), sources: %w(app/x.rb spec/d_spec.rb))
+
+      metrics = described_class.new(config: config_for(root), result: changed, map: map)
+
+      expect(metrics.unmapped_specs).to eq %w(spec/c_spec.rb)
+      expect(metrics.to_h).to include('unmapped_spec_count' => 1)
+    end
+  end
+
+  it 'lists missing specs for a full run, including one caused by a stale map' do
+    with_project(SPECS) do |root|
+      stale = RailsTia::Map.new(generated_at: Time.now - (30 * 86_400)).add('spec/a_spec.rb', %w(app/x.rb))
+      full_run = RailsTia::Predictor::Result.new(full_run: true, reason: 'Coverage map is stale', reason_code: 'stale_map',
+                                                 specs: SPECS, sources: %w(app/x.rb))
+
+      metrics = described_class.new(config: config_for(root), result: full_run, map: stale)
+
+      expect(metrics.unmapped_specs).to eq %w(spec/b_spec.rb spec/c_spec.rb spec/d_spec.rb)
+    end
+  end
+
+  it 'leaves the missing specs null without a map' do
+    with_project(SPECS) do |root|
+      [nil, RailsTia::Map.new(generated_at: Time.now)].each do |map|
+        metrics = described_class.new(config: config_for(root), result: result(specs: SPECS), map: map)
+
+        expect(metrics.unmapped_specs).to be_nil
+        expect(metrics.to_h).to include('unmapped_spec_count' => nil)
+      end
+    end
+  end
+
   it 'writes metrics to a file' do
     with_project(SPECS) do |root|
       config = config_for(root)

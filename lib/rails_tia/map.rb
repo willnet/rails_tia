@@ -81,6 +81,10 @@ module RailsTia
       @edges[source] || Set.new
     end
 
+    def unmapped_specs(discovered)
+      discovered.reject { |spec| @specs.include?(spec) }
+    end
+
     def known_source?(source)
       @edges.key?(source)
     end

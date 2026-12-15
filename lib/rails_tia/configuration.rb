@@ -71,6 +71,7 @@ module RailsTia
       @root = File.expand_path(root)
       raw ||= {}
       @data = deep_merge(DEFAULTS, raw)
+      @data['spec_glob'] = @data.fetch('spec_glob').delete_prefix('./')
       @app_dirs = build_app_dirs
       full_run = raw['full_run']
       if full_run.is_a?(Hash)

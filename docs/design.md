@@ -25,7 +25,7 @@ The RSpec formatter reads `Coverage.peek_result` at suite start and at the exist
 
 Ruby builds each snapshot for all instrumented files, including gems. When branch coverage is enabled, the snapshot also contains branch data. Filtering project paths reduces the formatter's comparison work, but Ruby still pays the cost of collecting the full snapshot.
 
-With `oneshot_lines`, Ruby records only the first hit on a line. Later specs that execute it would lose the dependency. RSpec collection requires ordinary line counts.
+With `oneshot_lines`, Ruby records only the first hit on a line. Later specs that execute it would lose the dependency. RSpec collection requires ordinary line counts. SimpleCov 1.0 and later enable this mode through the `:oneshot_line` criterion or `coverage :line, oneshot: true`, so the formatter's error names those settings when it finds `oneshot_lines` counters.
 
 On Ruby 3.4.12 with Bootsnap 1.21.1, loading `bootsnap/setup` after starting coverage causes initialization of the instruction sequence compile cache to fail. In Savanna's model, request, and system specs, disabling only the compile cache produced the same map as disabling Bootsnap entirely. The coverage entry point, `rails_tia/boot`, sets `DISABLE_BOOTSNAP_COMPILE_CACHE` so the load path cache remains available.
 
@@ -168,6 +168,8 @@ The GitHub Actions adapter requires explicit configuration. Existing GitHub Acti
 GitLab and GitHub Actions can redirect artifact downloads to signed URLs. The HTTP client follows redirects and strips authentication headers when the origin changes, preventing the API token from reaching the signed URL's host. Error messages show only the original request URL to keep signed URLs out of CI logs.
 
 ## Ongoing validation
+
+A test file that the map does not list can still be selected by a static mapping or its own change, but never through coverage. The map job may have filtered it out by tag or name, left it to a job that does not collect the map, or run before it was added, or the file may define no tests. `select` records these files as `unmapped_specs` and `doctor` counts them, so a gap in map generation shows up before audits reveal a miss. Changed test files are left out, since a new test cannot be in a map generated before it and its own change selects it. `map merge` does not report them, because a GitLab node merges only its own share of the suite and would list every other node's tests.
 
 Selective runs cannot reveal failures in specs they omit. Use `audit` to compare predictions with JUnit results from full-suite runs on an ongoing basis. Auditing a full run against its recorded prediction turns each rule-triggered or forced full run into such a comparison without an extra pipeline. Before enabling selective execution, offline checks using historical lists of changed files can help estimate savings and evaluate missed failures.
 
