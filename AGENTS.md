@@ -10,6 +10,8 @@ Write all repository documentation in English. Use English for commit messages a
 
 Update the relevant guide when user-facing behavior or configuration changes. Update the README when the overview or first steps change. When a design decision changes, document the decision and its rationale in the design notes.
 
+The Pages workflow publishes the README and `docs/*.md` to GitHub Pages from `main`. `pages/build.rb` stages them for Jekyll. It rewrites links between published pages to their HTML paths and links to other repository files to GitHub. A relative link to a missing file fails the build. Add a new guide to `NAV_ORDER` in that script to place it in the site navigation; otherwise it is appended at the end. To preview the site, run `ruby pages/build.rb tmp/pages` and build `tmp/pages` with the `github-pages` gem.
+
 ## Development and verification
 
 Use Ruby 3.3 or later. Install dependencies with `bundle install` and run the specs with `bundle exec rake spec`. CI tests Ruby 3.3, 3.4, and 4.0. See the Gemfile for the Rails, ActiveRecord, and SQLite dependencies used in tests.

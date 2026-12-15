@@ -1,0 +1,9 @@
+title: rails_tia
+description: Run the RSpec and Minitest files affected by a change in a Rails application.
+theme: jekyll-theme-primer
+plugins:
+  - jekyll-seo-tag
+markdown: kramdown
+kramdown:
+  input: GFM
+  hard_wrap: false
