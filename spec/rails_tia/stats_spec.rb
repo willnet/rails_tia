@@ -128,6 +128,27 @@ RSpec.describe RailsTia::Stats do
                         'missed_specs' => [], 'baseline_excluded_specs' => nil, 'ignored_specs' => nil }.merge(fields))
     end
 
+    it 'keeps misses from different changes while replacing retries even when the selection ID changes' do
+      attempts = [['aaa', %w(spec/a_spec.rb)], ['bbb', %w(spec/b_spec.rb)], ['bbb', []]]
+      attempts.each_with_index do |(base, misses), index|
+        selected = selection('1', 0.1, 'changed_files_source' => 'base', 'base_sha' => base,
+                                      'recorded_at' => '2026-12-09T23:59:00Z')
+        audit('1', 'prediction', 'prediction_id' => selected.fetch('report_id'),
+                                 'recorded_at' => "2026-12-10T00:00:0#{index}Z",
+                                 'missed_specs' => misses)
+      end
+
+      expect(summary(since: Time.utc(2026, 12, 10)).fetch('audit')).to match([a_hash_including(
+        'report_count' => 3, 'audit_count' => 2, 'missed_audit_count' => 1, 'missed_specs' => { 'spec/a_spec.rb' => 1 },
+      )])
+    end
+
+    it 'uses the prediction ID when the selection reports are unavailable' do
+      %w(a b b).each { |id| audit('1', 'prediction', 'prediction_id' => id) }
+
+      expect(summary.fetch('audit').first).to include('report_count' => 3, 'audit_count' => 2)
+    end
+
     it 'separates audits by comparison target and counts misses only in valid audits' do
       audit('1', 'prediction', 'valid' => false, 'missed_specs' => nil, 'recorded_at' => '2026-12-10T00:00:00Z')
       audit('1', 'prediction', 'missed_specs' => %w(spec/a_spec.rb spec/b_spec.rb), 'recorded_at' => '2026-12-10T00:01:00Z')
@@ -225,7 +246,7 @@ RSpec.describe RailsTia::Stats do
     end
 
     it 'searches subdirectories and skips files that are not valid run reports' do
-      report('select', {}, dir: File.join(@dir, 'job-1/tmp/rails_tia/reports'))
+      report('select', { 'full_run' => false, 'spec_ratio' => 0.1 }, dir: File.join(@dir, 'job-1/tmp/rails_tia/reports'))
       File.write(File.join(@dir, 'select-broken.json'), '{')
       File.write(File.join(@dir, 'select-array.json'), '[]')
       report('select', { 'schema_version' => 2 }, name: 'select-future.json')
@@ -246,6 +267,23 @@ RSpec.describe RailsTia::Stats do
       )
     end
 
+    it 'skips incomplete reports before they can replace earlier results or change the rates' do
+      selection('1', 1.0, 'reason_code' => 'path')
+      report('select', { 'spec_ratio' => 0.1, 'run_id' => '2', 'changed_files_source' => 'ci' })
+      report('select', { 'full_run' => 'false', 'spec_ratio' => 0.1 })
+      report('audit', { 'valid' => true, 'missed_specs' => ['spec/a_spec.rb'] })
+      report('audit', { 'valid' => true, 'recorded_at' => '2026-12-11T00:00:00Z' })
+      report('audit', { 'valid' => true, 'missed_specs' => [nil] })
+      report('audit', { 'missed_specs' => [] })
+      report('map_worker', {})
+      report('map_merge', { 'map_id' => 'map' })
+
+      data = summary
+      expect(data).to include('report_count' => 2, 'skipped_file_count' => 7)
+      expect(data.fetch('select').first).to include('merge_request_count' => 1, 'full_run_count' => 1)
+      expect(data.fetch('audit').first).to include('missed_specs' => { 'spec/a_spec.rb' => 1 })
+    end
+
     it 'reads reports as UTF-8 whatever the locale and skips binary files' do
       selection('1', 1.0, 'reason_code' => 'label', 'changed_files' => ['app/models/注文.rb'])
       File.binwrite(File.join(@dir, 'select-gzipped.json'), Zlib.gzip('{}'))
@@ -262,8 +300,8 @@ RSpec.describe RailsTia::Stats do
     it 'counts a report found in two directories once' do
       first = File.join(@dir, 'first')
       second = File.join(@dir, 'second')
-      data = report('select', {}, dir: first)
-      report('select', { 'report_id' => data.fetch('report_id') }, dir: second)
+      data = report('select', { 'full_run' => false, 'spec_ratio' => 0.1 }, dir: first)
+      report('select', data, dir: second)
 
       expect(summary([first, second]).fetch('report_count')).to eq(1)
     end

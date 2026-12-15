@@ -15,7 +15,7 @@ module RailsTia
     FIELDS = {
       'select' => %w(full_run reason_code forced spec_ratio time_ratio prediction prediction_error
                      changed_files_source base_sha changed_files map_id),
-      'audit' => %w(against valid missed_specs baseline_excluded_specs ignored_specs),
+      'audit' => %w(against prediction_id valid missed_specs baseline_excluded_specs ignored_specs),
       'map_merge' => %w(map_id map_commit_sha generated_at spec_count source_count edge_count),
       'map_worker' => %w(job node worker suite_seconds),
     }.freeze
@@ -72,13 +72,56 @@ module RailsTia
       raise InvalidReport, "type #{data['type'].inspect} does not match the file name" unless data['type'] == type
       raise InvalidReport, 'missing report_id' unless data['report_id'].is_a?(String) && !data['report_id'].empty?
 
+      time = recorded_at(data['recorded_at'])
+      validate_fields(type, data)
       data = data.slice(*COMMON_FIELDS, *FIELDS.fetch(type))
       data['prediction'] = data['prediction'].slice('spec_ratio', 'time_ratio') if data['prediction'].is_a?(Hash)
-      Report.new(type, data, recorded_at(data['recorded_at']))
+      Report.new(type, data, time)
     rescue JSON::ParserError, EncodingError => e
       raise InvalidReport, "invalid JSON: #{e.message.scrub.lines.first&.strip}"
     rescue SystemCallError, IOError => e
       raise InvalidReport, e.message
+    end
+
+    def self.validate_fields(type, data)
+      case type
+      when 'select'
+        raise InvalidReport, 'invalid full_run' unless [true, false].include?(data['full_run'])
+        %w(changed_files_source reason_code).each do |key|
+          raise InvalidReport, "invalid #{key}" unless data[key].nil? || data[key].is_a?(String)
+        end
+        prediction = data['prediction']
+        raise InvalidReport, 'invalid prediction' unless prediction.nil? || prediction.is_a?(Hash)
+
+        [data, prediction].compact.each do |metrics|
+          raise InvalidReport, 'missing spec_ratio' unless metrics.key?('spec_ratio')
+          %w(spec_ratio time_ratio).each do |key|
+            value = metrics[key]
+            raise InvalidReport, "invalid #{key}" unless value.nil? || (value.is_a?(Numeric) && value.finite? && value >= 0)
+          end
+        end
+      when 'audit'
+        raise InvalidReport, 'invalid valid flag' unless [true, false].include?(data['valid'])
+        raise InvalidReport, 'invalid against' unless [nil, 'selection', 'prediction'].include?(data['against'])
+        id = data['prediction_id']
+        raise InvalidReport, 'invalid prediction_id' unless id.nil? || (id.is_a?(String) && !id.empty?)
+        return unless data['valid']
+
+        %w(missed_specs baseline_excluded_specs ignored_specs).each do |key|
+          specs = data[key]
+          next if specs.nil? && key != 'missed_specs'
+
+          raise InvalidReport, "invalid #{key}" unless specs.is_a?(Array) && specs.all?(String)
+        end
+      when 'map_merge'
+        raise InvalidReport, 'invalid map_id' unless data['map_id'].is_a?(String) && !data['map_id'].empty?
+        %w(spec_count source_count edge_count).each do |key|
+          raise InvalidReport, "invalid #{key}" unless data[key].is_a?(Integer) && data[key] >= 0
+        end
+      when 'map_worker'
+        seconds = data['suite_seconds']
+        raise InvalidReport, 'invalid suite_seconds' unless seconds.is_a?(Numeric) && seconds.finite? && seconds >= 0
+      end
     end
 
     def self.recorded_at(value)
@@ -86,7 +129,7 @@ module RailsTia
     rescue ArgumentError
       raise InvalidReport, "invalid recorded_at #{value.inspect}"
     end
-    private_class_method :read, :recorded_at
+    private_class_method :read, :validate_fields, :recorded_at
 
     attr_reader :skipped
 
@@ -130,9 +173,17 @@ module RailsTia
 
     # The reports of each CI run, oldest first. Parallel nodes can each select, and retried jobs write again,
     # so a run counts once, with its latest report. Reports outside CI have no run ID and stand alone.
+    def run_key(report, fields)
+      run_id?(report) ? report.data.values_at(*fields) : [:report, report.data['report_id']]
+    end
+
     def by_run(reports, fields)
-      reports.group_by { |report| run_id?(report) ? fields.map { |field| report.data[field] } : [:report, report.data['report_id']] }
-             .values.map { |group| group.sort_by { |report| [report.recorded_at, report.data['report_id']] } }
+      groups = reports.group_by do |report|
+        key = run_key(report, fields)
+        key << yield(report) if block_given?
+        key
+      end
+      groups.values.map { |group| group.sort_by { |report| [report.recorded_at, report.data['report_id']] } }
     end
 
     # A run belongs to the period of its latest report, so nodes or retries on both sides of a boundary count
@@ -164,7 +215,7 @@ module RailsTia
     def select_group(name, runs, report_count)
       merge_requests = runs.reject { |report| report.data['reason_code'] == 'not_merge_request' }
       full_runs = merge_requests.select { |report| report.data['full_run'] == true }
-      predictions = merge_requests.map { |report| report.data['prediction'].is_a?(Hash) ? report.data['prediction'] : {} }
+      predictions = merge_requests.map { |report| report.data['prediction'] || {} }
       {
         'changed_files_source' => name, 'report_count' => report_count, 'run_count' => runs.size,
         'not_merge_request_count' => runs.size - merge_requests.size, 'merge_request_count' => merge_requests.size,
@@ -182,17 +233,22 @@ module RailsTia
     # Auditing a full run against its selection cannot find a miss, so those audits are kept apart from audits
     # against the prediction.
     def audit_groups
-      runs = by_run(of_type('audit'), AUDIT_RUN).select { |run| in_period?(run.last.recorded_at) }
+      selections = of_type('select').to_h { |report| [report.data['report_id'], run_key(report, SELECT_RUN)] }
+      runs = by_run(of_type('audit'), AUDIT_RUN) do |report|
+        id = report.data['prediction_id']
+        selections.fetch(id, id)
+      end
+      runs.select! { |run| in_period?(run.last.recorded_at) }
       runs.group_by { |run| against(run.last) }.sort.map do |name, group|
         audits = group.map(&:last)
         valid = audits.select { |report| report.data['valid'] == true }
-        missed = valid.map { |report| strings(report.data['missed_specs']) }
+        missed = valid.map { |report| report.data['missed_specs'] }
         {
           'against' => name, 'report_count' => group.sum(&:size),
           'audit_count' => audits.size, 'valid_count' => valid.size, 'invalid_count' => audits.size - valid.size,
           'missed_audit_count' => missed.count(&:any?), 'missed_specs' => tally(missed.flat_map(&:uniq)),
-          'baseline_excluded_count' => valid.sum { |report| strings(report.data['baseline_excluded_specs']).size },
-          'ignored_count' => valid.sum { |report| strings(report.data['ignored_specs']).size },
+          'baseline_excluded_count' => valid.sum { |report| report.data['baseline_excluded_specs'].to_a.size },
+          'ignored_count' => valid.sum { |report| report.data['ignored_specs'].to_a.size },
         }
       end
     end
@@ -211,8 +267,8 @@ module RailsTia
         merge = merges.fetch(id, {})
         {
           'map_id' => id, 'map_commit_sha' => merge['map_commit_sha'], 'generated_at' => merge['generated_at'],
-          'spec_count' => integer(merge['spec_count']), 'source_count' => integer(merge['source_count']),
-          'edge_count' => integer(merge['edge_count']), 'selection_count' => uses,
+          'spec_count' => merge['spec_count'], 'source_count' => merge['source_count'],
+          'edge_count' => merge['edge_count'], 'selection_count' => uses,
         }
       end
       series.sort_by! { |map| [map['generated_at'] ? 0 : 1, map['generated_at'].to_s, map['map_id']] }
@@ -227,7 +283,7 @@ module RailsTia
       workers = by_run(of_type('map_worker'), WORKER)
       runs = workers.group_by { |reports| run_id?(reports.last) ? reports.last.data.values_at('repository', 'run_id') : [:report, reports.last.data['report_id']] }
                     .values.select { |run| in_period?(run.map { |reports| reports.last.recorded_at }.max) }
-      measured = runs.filter_map { |run| map_run(run.map(&:last)) }.sort_by { |time, run| [time, run['run_id'].to_s] }
+      measured = runs.map { |run| map_run(run.map(&:last)) }.sort_by { |time, run| [time, run['run_id'].to_s] }
       maxima = measured.map { |_, run| run['max_suite_seconds'] }
       {
         'report_count' => runs.sum { |run| run.sum(&:size) }, 'run_count' => measured.size,
@@ -236,8 +292,7 @@ module RailsTia
     end
 
     def map_run(workers)
-      seconds = workers.map { |report| report.data['suite_seconds'] }.grep(Numeric)
-      return nil if seconds.empty?
+      seconds = workers.map { |report| report.data['suite_seconds'] }
 
       last = workers.max_by { |report| [report.recorded_at, report.data['report_id']] }
       [last.recorded_at, {
@@ -261,14 +316,6 @@ module RailsTia
 
     def tally(values)
       values.tally.sort_by { |value, count| [-count, value] }.to_h
-    end
-
-    def strings(value)
-      value.is_a?(Array) ? value.grep(String) : []
-    end
-
-    def integer(value)
-      value if value.is_a?(Integer)
     end
 
     def select_text(groups)
