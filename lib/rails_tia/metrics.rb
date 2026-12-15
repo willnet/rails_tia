@@ -1,6 +1,5 @@
 require 'fileutils'
 require 'json'
-require 'set'
 
 module RailsTia
   # Record how much work each prediction eliminates.
@@ -48,10 +47,7 @@ module RailsTia
     def unmapped_specs
       return nil if @map.nil? || @map.empty?
 
-      @unmapped_specs ||= begin
-        changed = @result.sources.to_set
-        all_specs.reject { |spec| @map.specs.include?(spec) || changed.include?(spec) }
-      end
+      @unmapped_specs ||= @map.unmapped_specs(all_specs) - @result.sources
     end
 
     def write(path = @config.metrics_path, data: to_h)

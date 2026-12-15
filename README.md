@@ -51,6 +51,8 @@ In Claude Code, enter `/rails-tia Run the tests affected by my uncommitted chang
 
 Review the generated `.rails_tia.yml` for your application's layout. Use `full_run.paths` for changes that affect the whole suite and `static_mapping` for files you can match to tests by name. The [configuration reference](docs/configuration.md) covers every setting, its default, and the rules generated for each runner.
 
+If your tests live outside the default directory, set `spec_glob` relative to the project root. For example, `./checks/**/*_spec.rb` and `checks/**/*_spec.rb` select and report the same paths.
+
 ## Generate a map
 
 From the project root, run the full suite with an empty fragment directory (`tmp/rails_tia/fragments` by default). Load the collector before Rails and `bootsnap/setup` so it can start coverage and disable Bootsnap's compile cache. If you call `Bootsnap.setup` directly, pass `compile_cache_iseq: false` and `compile_cache_yaml: false` during collection.

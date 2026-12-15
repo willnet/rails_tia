@@ -17,7 +17,7 @@ map:
 
 | Key | Default | Purpose |
 | --- | --- | --- |
-| `spec_glob` | `spec/**/*_spec.rb` | Project-relative glob for discovering test files and selecting changed tests directly. The Minitest preset uses `test/**/*_test.rb`. |
+| `spec_glob` | `spec/**/*_spec.rb` | Project-relative glob for discovering test files and selecting changed tests directly. A leading `./` is ignored so paths match the coverage map and Git diff. The Minitest preset uses `test/**/*_test.rb`. |
 | `full_run_token` | `spec` | Single line printed by `select` for a full run. Use a value your runner accepts as one argument, or handle it in your selection script. The Minitest preset uses `test/`. |
 | `metrics_path` | `tmp/rails_tia/metrics.json` | Destination for JSON selection metrics. Override for one run with `select --metrics PATH`. |
 

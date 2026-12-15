@@ -29,6 +29,15 @@ RSpec.describe 'doctor' do
     expect(output).not_to include('not in the map')
   end
 
+  it 'recognizes mapped specs when the glob starts with ./' do
+    File.write(File.join(@root, '.rails_tia.yml'), "spec_glob: ./spec/**/*_spec.rb\n")
+    RailsTia::Map.new(generated_at: Time.now).add('spec/a_spec.rb', ['lib/a.rb']).dump(@config.map_path)
+
+    status, output = doctor
+    expect(status).to eq(0)
+    expect(output).not_to include('not in the map')
+  end
+
   it 'names discovered specs missing from the map without failing' do
     specs = (1..7).map { |i| "spec/missing_#{i}_spec.rb" }
     specs.each { |spec| File.write(File.join(@root, spec), '') }

@@ -343,7 +343,7 @@ module RailsTia
       stale = map.stale?(max_age_days: config.map_max_age_days)
       detail = "#{map.specs.size} specs / #{map.sources.size} sources / generated #{map.generated_at&.utc&.iso8601 || 'unknown'}"
       detail += ' (stale)' if stale
-      unmapped = map.empty? ? [] : config.all_specs.reject { |spec| map.specs.include?(spec) }
+      unmapped = map.empty? ? [] : map.unmapped_specs(config.all_specs)
       detail += " / #{unmapped.size} discovered specs not in the map: #{Fallback.sample(unmapped)}" if unmapped.any?
       [!stale, detail]
     rescue Map::FormatError => e
