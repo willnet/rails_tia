@@ -76,7 +76,7 @@ jobs:
           fi
 ```
 
-The default PR checkout needs `fetch-depth: 2` to read the merge commit's parents. For an explicit PR head checkout, use `fetch-depth: 0` so Git can find the merge base. The `labeled` and `unlabeled` events refresh selection when a full-run label changes. For a Minitest application, use the [Minitest collection command](../README.md#minitest) and run the selected paths with `bundle exec ruby bin/rails test "${specs[@]}"`.
+The default PR checkout needs `fetch-depth: 2` to read the merge commit's parents. For an explicit PR head checkout, use `fetch-depth: 0` so Git can find the merge base. The `labeled` and `unlabeled` events refresh selection when a full-run label changes. To refresh selection when a title edit adds or removes a full-run token, also add the `edited` type. GitHub sends it for body and base branch edits too, so each of those edits also starts a run. For a Minitest application, use the [Minitest collection command](../README.md#minitest) and run the selected paths with `bundle exec ruby bin/rails test "${specs[@]}"`.
 
 If no successful workflow run matches the baseline, or the map is missing, expired, or stale, selection requests the full suite. Authentication errors, other API errors, and invalid maps fail the fetch step. If you generate maps on a schedule, set `map_event: schedule`. Pull requests still need a map for their exact baseline to use selective execution.
 

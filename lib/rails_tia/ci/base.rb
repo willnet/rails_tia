@@ -18,6 +18,7 @@ module RailsTia
         Context.new(
           changed_files: changed_files,
           labels: labels,
+          title: title,
           commit_message: commit_message,
           merge_request: merge_request?,
         )
@@ -26,6 +27,7 @@ module RailsTia
       def changed_files = raise(NotImplementedError)
       def merge_request? = raise(NotImplementedError)
       def labels = []
+      def title = nil
       def commit_message = nil
       def map_download_dir = @config.map_fragment_dir
 

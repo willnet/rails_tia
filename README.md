@@ -187,7 +187,7 @@ The selection report contains the metrics fields and these fields.
 | Field | Meaning |
 | --- | --- |
 | `selected_specs` | Test files that run. A full run lists every discovered test file. |
-| `reason_code` | `not_merge_request`, `missing_map`, `stale_map`, `label`, `commit_message`, `changed_file_limit`, `path`, or `forced` for a full run, otherwise `null`. |
+| `reason_code` | `not_merge_request`, `missing_map`, `stale_map`, `label`, `title`, `commit_message`, `changed_file_limit`, `path`, or `forced` for a full run, otherwise `null`. |
 | `forced` | Whether `RAILS_TIA_FORCE_FULL_RUN` forced a full run (`1` or `true`). `reason_code` reports another rule when one also applies. |
 | `prediction` | The map's selection ignoring full-run rules: `specs`, `spec_count`, `spec_ratio`, and `time_ratio` with `--junit-dir`. It matches `selected_specs` for a selection and is `null` when the map is missing or stale, outside merge requests, or when computing it failed. |
 | `prediction_error` | Why computing the prediction failed during a full run, otherwise `null`. The full run proceeds. |

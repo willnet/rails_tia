@@ -13,7 +13,7 @@ Run `bundle exec rails-tia select` with the input that matches the user's change
 
 - For a pull or merge request in configured CI, use the existing map fetch step before selection. The adapter supplies changed files and event metadata, including labels.
 - For committed branch changes with the Git adapter, set `RAILS_TIA_DIFF_BASE` to the target ref (default `origin/master`). The comparison is `base...HEAD` and requires the merge base locally. Git reads a local map and cannot fetch one.
-- For working-tree edits or a specified set of files, pass a newline-delimited list of project-relative paths to `bundle exec rails-tia select --changed-files-from FILE` (or `-` for stdin). For uncommitted work, include staged, unstaged, and relevant untracked files. Include deleted paths and both sides of renames. Explicit input bypasses the adapter, including label and commit-message overrides.
+- For working-tree edits or a specified set of files, pass a newline-delimited list of project-relative paths to `bundle exec rails-tia select --changed-files-from FILE` (or `-` for stdin). For uncommitted work, include staged, unstaged, and relevant untracked files. Include deleted paths and both sides of renames. Explicit input bypasses the adapter, including label, title, and commit-message overrides.
 - To reproduce a selection from the changes between a commit and the checkout, pass `--base REV`. It compares the two commits directly, fetches a full SHA missing from the clone, and bypasses the adapter like `--changed-files-from`.
 
 Keep stdout separate from stderr. Check the exit status before interpreting stdout. If selection or a required fetch fails, surface the error and stop. On success, interpret stdout as follows.

@@ -35,14 +35,26 @@ Any matching rule makes `select` print `full_run_token`.
 
 | Key | Default | Trigger |
 | --- | --- | --- |
-| `full_run.paths` | `[]` | A changed path matches any listed glob. Use project-relative paths such as `Gemfile.lock` or `config/**/*` for files at any depth under `config/`. |
+| `full_run.paths` | `[]` | A changed path matches any listed glob and no `full_run.exclude_paths` glob. Use project-relative paths such as `Gemfile.lock` or `config/**/*` for files at any depth under `config/`. |
+| `full_run.exclude_paths` | `[]` | None. A changed path matching any listed glob does not trigger `full_run.paths`, for example `config/locales/**/*` under `config/**/*`. Other rules still apply. |
 | `full_run.max_changed_files` | `300` | The number of changed files exceeds this limit. Set to `null` to disable the limit. |
 | `full_run.labels` | `[]` | Any listed string exactly matches a merge or pull request label. |
-| `full_run.commit_message_tokens` | `[]` | The commit message contains any listed string, for example `'[run all tests]'`. |
+| `full_run.tokens` | `[]` | The merge or pull request title or the commit message contains any listed string, for example `'[run all tests]'`. The Git adapter has no title and checks only the commit message. The former name `commit_message_tokens` is rejected. |
+
+Each list must contain only non-empty strings.
+
+A token in the title applies to each new pipeline until the title changes, while a token in a commit message applies only to pipelines for that commit. Whether changing the labels or the title starts a new pipeline depends on the CI service. See the [GitLab CI](gitlab-ci.md#merge-request-job) and [GitHub Actions](github-actions.md#rspec-workflow) guides.
+
+Excluding a path from `full_run.paths` makes selection depend on the map and static mappings for that path. Ruby coverage does not record files that are read as data, such as locale YAML files, so an excluded file of that kind selects no tests unless a static mapping covers it. The generated presets list `config/**/*` in `full_run.paths`. For example, to run the request specs instead of the full suite for a locale change in an RSpec application, add `config/locales/**/*` to `full_run.exclude_paths` and append this rule to the generated `static_mapping` list.
+
+```yaml
+- source: 'config/locales/.+'
+  test_glob: 'spec/requests/**/*_spec.rb'
+```
 
 Set the environment variable `RAILS_TIA_FORCE_FULL_RUN` to `1` or `true` to force a full run without changing the configuration. `0`, `false`, and an empty value disable it, and other values make `select` fail.
 
-`select` checks the conditions in this order and reports the first match as `reason_code`: `not_merge_request`, `missing_map`, `stale_map`, `label`, `commit_message`, `changed_file_limit`, `path`, and `forced`. A forced run therefore reports `forced` only when no rule applies. For a full run with any other reason, the selection report still records the map's prediction for auditing, as it does for a selection. The prediction is `null` for the first three reasons and when computing it fails.
+`select` checks the conditions in this order and reports the first match as `reason_code`: `not_merge_request`, `missing_map`, `stale_map`, `label`, `title`, `commit_message`, `changed_file_limit`, `path`, and `forced`. A forced run therefore reports `forced` only when no rule applies. For a full run with any other reason, the selection report still records the map's prediction for auditing, as it does for a selection. The prediction is `null` for the first three reasons and when computing it fails.
 
 ## Static mappings
 

@@ -55,13 +55,13 @@ RSpec.describe RailsTia::Ci::GithubActions do
     write_event
   end
 
-  def write_event(labels: [])
+  def write_event(labels: [], title: 'Rename the source file')
     File.write(ENV.fetch('GITHUB_EVENT_PATH'), JSON.generate(pull_request: {
-      head: { sha: @head }, base: { sha: @base }, labels: labels.map { |name| { name: name } },
+      title: title, head: { sha: @head }, base: { sha: @base }, labels: labels.map { |name| { name: name } },
     }))
   end
 
-  def write_config(event: 'push', workflow: 'rspec.yml', commit_message_tokens: [])
+  def write_config(event: 'push', workflow: 'rspec.yml', tokens: [])
     File.write(File.join(@root, '.rails_tia.yml'), <<~YAML)
       ci:
         adapter: github_actions
@@ -70,7 +70,7 @@ RSpec.describe RailsTia::Ci::GithubActions do
           map_event: #{event.to_json}
       full_run:
         labels: [run-all]
-        commit_message_tokens: #{commit_message_tokens.to_json}
+        tokens: #{tokens.to_json}
     YAML
   end
 
@@ -120,6 +120,7 @@ RSpec.describe RailsTia::Ci::GithubActions do
       context = adapter.context
       expect(context.changed_files).to contain_exactly('lib/source.rb', 'lib/renamed.rb')
       expect(context.labels).to eq(['run-all'])
+      expect(context.title).to eq('Rename the source file')
       expect(context.commit_message).to eq("Rename source\n\n")
     end
   end
@@ -180,7 +181,7 @@ RSpec.describe RailsTia::Ci::GithubActions do
     expect { expect(fetch).to eq(1) }.to output(/map_event/).to_stderr
   end
 
-  it 'uses the PR label and head commit message to force the full suite with a fresh map' do
+  it 'uses the PR label, title, and head commit message to force the full suite with a fresh map' do
     RailsTia::Map.new(generated_at: Time.now, commit_sha: @base).add('spec/source_spec.rb', ['lib/source.rb']).dump(config.map_path)
     write_event(labels: ['run-all'])
     expect { expect(select).to eq(0) }.to output("spec\n").to_stdout
@@ -188,8 +189,22 @@ RSpec.describe RailsTia::Ci::GithubActions do
     write_event
     expect { expect(select).to eq(0) }.to output("spec/source_spec.rb\n").to_stdout
 
-    write_config(commit_message_tokens: ['Rename source'])
+    write_config(tokens: ['Rename source'])
     expect { expect(select).to eq(0) }.to output("spec\n").to_stdout
+
+    write_config(tokens: ['[run all]'])
+    write_event(title: 'Rename the source file [run all]')
+    expect { expect(select).to eq(0) }.to output("spec\n").to_stdout.and output(/Full-run token found in title/).to_stderr
+  end
+
+  it 'rejects a pull request title that is not a string' do
+    write_event(title: 42)
+    expect { described_class.new(config).title }.to raise_error(described_class::Error, /Invalid title/)
+  end
+
+  it 'reads no title from an event without one' do
+    File.write(ENV.fetch('GITHUB_EVENT_PATH'), JSON.generate(pull_request: { head: { sha: @head }, base: { sha: @base } }))
+    expect(described_class.new(config).title).to be_nil
   end
 
   it 'keeps the Git adapter available for users who have not opted into GitHub Actions' do

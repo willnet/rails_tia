@@ -32,6 +32,7 @@ module RailsTia
         missing_map ||
         stale_map ||
         matched_label(context) ||
+        matched_title(context) ||
         matched_commit_message(context) ||
         too_many_changes(context) ||
         matched_full_run_path(context) ||
@@ -66,12 +67,22 @@ module RailsTia
       ['label', "Full-run label matched: #{hit.join(', ')}"]
     end
 
+    def matched_title(context)
+      hit = tokens_in(context.title)
+      return nil if hit.empty?
+
+      ['title', "Full-run token found in title: #{hit.join(', ')}"]
+    end
+
     def matched_commit_message(context)
-      message = context.commit_message.to_s
-      hit = @config.full_run_commit_message_tokens.select { |token| message.include?(token) }
+      hit = tokens_in(context.commit_message)
       return nil if hit.empty?
 
       ['commit_message', "Full-run token found in commit message: #{hit.join(', ')}"]
+    end
+
+    def tokens_in(text)
+      @config.full_run_tokens.select { |token| text.to_s.include?(token) }
     end
 
     def too_many_changes(context)

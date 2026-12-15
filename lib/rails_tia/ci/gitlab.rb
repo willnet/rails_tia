@@ -44,6 +44,10 @@ module RailsTia
         ENV['CI_MERGE_REQUEST_LABELS'].to_s.split(',').map(&:strip).reject(&:empty?)
       end
 
+      def title
+        ENV['CI_MERGE_REQUEST_TITLE']
+      end
+
       def commit_message
         ENV['CI_COMMIT_MESSAGE']
       end
