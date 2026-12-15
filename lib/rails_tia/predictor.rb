@@ -1,5 +1,3 @@
-require 'set'
-
 module RailsTia
   # Select spec files affected by a list of changed files.
   #
@@ -55,45 +53,33 @@ module RailsTia
 
     def predict(context, trace)
       @static_mapping ||= StaticMapping.new(@config.static_mapping_rules, root: @config.root)
-      specs = Set.new
+      exists = Hash.new { |cache, spec| cache[spec] = File.exist?(File.join(@config.root, spec)) }
       glob_cache = {}
-      static_by_source = {}
-      context.changed_files.each do |path|
+      matches = {} if trace
+      unmatched = []
+
+      context.changed_files.uniq.each do |path|
         static = @static_mapping.candidates_for(path, glob_cache: glob_cache)
-        specs.merge(@map.specs_for(path)).merge(static)
-        specs << path if spec_file?(path)
-        static_by_source[path] = static
+        mapped_count = @map.specs_for(path).count { |spec| exists[spec] }
+        static_count = static.count { |spec| exists[spec] }
+        is_spec = spec_file?(path)
+        changed_spec = is_spec && exists[path]
+        if trace
+          matches[path] = { mapped_specs: mapped_count, static_specs: static_count, changed_spec: changed_spec }
+        end
+
+        next if mapped_count.positive? || static_count.positive? || is_spec
+        next if @config.full_run_path?(path) || @config.unrelated_path?(path)
+
+        unmatched << path
       end
 
-      specs.keep_if { |spec| File.exist?(File.join(@config.root, spec)) }
-      matches = match_counts(static_by_source, specs) if trace
-      [specs.sort, matches, unmatched_files(static_by_source, specs)]
-    end
-
-    # A changed test file never counts as unmatched: it is its own test, and a deleted one leaves nothing to run.
-    # A full-run path always runs the whole suite, so listing it would only repeat the full-run reason.
-    def unmatched_files(static_by_source, selected)
-      static_by_source.filter_map do |source, static|
-        next if spec_file?(source) || @config.full_run_path?(source) || @config.unrelated_path?(source)
-        next if @map.specs_for(source).any? { |spec| selected.include?(spec) } || static.any? { |spec| selected.include?(spec) }
-
-        source
-      end.sort
+      specs = exists.filter_map { |spec, present| spec if present }
+      [specs.sort, matches, unmatched.sort]
     end
 
     def spec_file?(path)
       File.fnmatch?(@config.spec_glob, path, Configuration::FNMATCH_FLAGS)
-    end
-
-    def match_counts(static_by_source, selected)
-      static_by_source.to_h do |source, static|
-        counts = {
-          mapped_specs: @map.specs_for(source).count { |spec| selected.include?(spec) },
-          static_specs: static.count { |spec| selected.include?(spec) },
-          changed_spec: spec_file?(source) && selected.include?(source),
-        }
-        [source, counts]
-      end
     end
   end
 end

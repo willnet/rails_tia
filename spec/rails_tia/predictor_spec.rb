@@ -135,6 +135,31 @@ RSpec.describe RailsTia::Predictor do
   end
 
   describe 'changed files without specs' do
+    it 'selects every shared glob match and reports missing targets with or without tracing' do
+      with_project(PROJECT_FILES) do |root|
+        changed = %w(app/a.js app/b.js lib/old.rb)
+        missing = 'spec/deleted_spec.rb'
+        map = fresh_map.add(missing, changed)
+        rules = [{ 'source' => 'app/.+', 'test_glob' => 'spec/models/**/*_spec.rb' }]
+        predictor = build(root, map, 'static_mapping' => rules)
+        expected = %w(spec/models/user_spec.rb spec/models/v2/sell_case_spec.rb)
+
+        (expected + [missing]).each do |spec|
+          expect(File).to receive(:exist?).with(File.join(root, spec)).twice.and_call_original
+        end
+        plain = predictor.call(context(changed))
+        traced = predictor.call(context(changed), trace: true)
+
+        expect(plain.matches).to be_nil
+        expect(plain.specs).to eq(expected)
+        expect(plain.unmatched_files).to eq %w(lib/old.rb)
+        expect(traced.specs).to eq(plain.specs)
+        expect(traced.unmatched_files).to eq(plain.unmatched_files)
+        expect(traced.matches.transform_values { |counts| counts[:static_specs] })
+          .to eq('app/a.js' => 2, 'app/b.js' => 2, 'lib/old.rb' => 0)
+      end
+    end
+
     it 'lists changed files for which the prediction found no spec' do
       with_project(PROJECT_FILES) do |root|
         map = fresh_map.add('spec/models/user_spec.rb', %w(app/models/user.rb))
