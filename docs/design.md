@@ -17,6 +17,10 @@ A full test run on the default branch builds a dependency map at test file granu
 - The adapters in `ci/` retrieve change information and map fragments. The CLI connects these operations and handles input and output.
 - `audit.rb`, `junit_report.rb`, and `metrics.rb` validate predictions and measure how much test execution a selection can save.
 
+## Agent skill installation
+
+The CLI copies the skill from the installed gem so its instructions match the application's bundled version and the team can commit the file without machine-specific paths. A gem upgrade can change the skill, but the installer cannot distinguish an older copy from local edits. It therefore requires explicit consent to replace different contents and refuses symbolic links that could point back into an installed gem.
+
 ## Coverage collection and granularity
 
 Start line coverage before loading the application. The boot entry point reuses an active coverage session or calls `Coverage.start(lines: true)`. This lets an RSpec project's SimpleCov setup choose the measurement modes when loaded first, without adding a runtime dependency on SimpleCov.

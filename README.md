@@ -27,25 +27,27 @@ bundle exec rails-tia init
 
 ### AI agent skill
 
-The gem includes a [rails-tia skill](skills/rails-tia/SKILL.md) for selecting tests, configuring map collection, and explaining selection results. From the application root, copy the skill into the project directory for your agent. Repeat the copy after upgrading the gem to pick up skill updates.
-
-**Codex**
+The gem includes a [rails-tia skill](skills/rails-tia/SKILL.md) for selecting tests, configuring map collection, and explaining selection results. Install it from your application root.
 
 ```bash
-mkdir -p .agents/skills
-cp -R "$(bundle info rails_tia --path)/skills/rails-tia" .agents/skills/
+bundle exec rails-tia install-skill
 ```
 
-For example, ask “Use rails-tia to run the tests affected by my uncommitted changes.”
+The command checks the project root for the markers below. If both agents match or neither matches, specify the target with `--agent`. To install for both, run each command once.
 
-**Claude Code**
+| Agent | Project markers | Installation directory |
+| --- | --- | --- |
+| Codex | `AGENTS.md`, `.codex/`, or `.agents/` | `.agents/skills/rails-tia/` |
+| Claude Code | `CLAUDE.md` or `.claude/` | `.claude/skills/rails-tia/` |
 
 ```bash
-mkdir -p .claude/skills
-cp -R "$(bundle info rails_tia --path)/skills/rails-tia" .claude/skills/
+bundle exec rails-tia install-skill --agent codex
+bundle exec rails-tia install-skill --agent claude-code
 ```
 
-In Claude Code, enter `/rails-tia Run the tests affected by my uncommitted changes` to invoke the skill directly.
+After upgrading the gem, rerun the same command. It leaves an identical `SKILL.md` untouched. If the contents differ, review any local edits before adding `--force` to replace the file. The installer refuses to write through symbolic links under the project root.
+
+In Codex, ask “Use rails-tia to run the tests affected by my uncommitted changes.” In Claude Code, enter `/rails-tia Run the tests affected by my uncommitted changes`.
 
 ## Configuration
 
