@@ -68,7 +68,7 @@ For parallel collection, tell `map merge` which workers to expect. `--expect-nod
 bundle exec rails-tia map merge --expect-nodes unit-0,unit-1,system-0 --expect-processes 2
 ```
 
-The merge fails without writing a map if a fragment is missing, comes from an unexpected or repeated worker, records no worker, contains no test files, or comes from another commit or CI run. In CI, where `GITHUB_SHA` or `CI_COMMIT_SHA` and `GITHUB_RUN_ID` or `CI_PIPELINE_ID` are set, every fragment must match the merging job's commit and run, so merge in the same CI run as the workers. Outside CI, the fragments only need to match each other. A stale fragment from a failed test or hook still counts as present and makes the merged map stale.
+The merge fails without writing a map if a fragment is missing, comes from an unexpected or repeated worker, records no worker, contains no test files, or comes from another commit or CI run. In CI, where `GITHUB_SHA` or `CI_COMMIT_SHA` and `GITHUB_RUN_ID` or `CI_PIPELINE_ID` are set, every fragment must match the merging job's commit and run, so merge in the same CI run as the workers. Outside CI, the fragments only need to match each other. A stale fragment from a failed test or hook still counts as present and makes the merged map stale. In a GitLab map job, the [GitLab checks](gitlab-ci.md#map-job) also run and reject it.
 
 After the first merge, run `bundle exec rails-tia doctor` to check your configuration, test discovery, map freshness, CI adapter, and static mappings. If a fresh map omits discovered test files, the map check still passes and reports the count and the first five paths.
 

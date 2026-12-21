@@ -93,6 +93,17 @@ RSpec.describe 'rails-tia map merge with expected workers' do
     expect(RailsTia::Map.load(@output).stale?(max_age_days: 3)).to be(true)
   end
 
+  it 'keeps rejecting a stale fragment in a GitLab map job' do
+    fragment('a', node: '3', process: '1')
+    stale = RailsTia::Map.new(commit_sha: 'abc123', run_id: '1201', worker: RailsTia::Map::Worker.new('3', '2'))
+    stale.tap(&:mark_stale!).add('spec/b_spec.rb', []).dump(File.join(@dir, 'b.json.gz'))
+    stub_ci(CI_COMMIT_SHA: 'abc123', CI_PIPELINE_ID: '1201')
+
+    expect { expect(merge('--expect-nodes', '3', '--expect-processes', '2')).to eq(1) }
+      .to output(/Invalid or stale map fragment: .*b\.json\.gz/).to_stderr
+    expect(File.exist?(@output)).to be(false)
+  end
+
   it 'also checks workers when validating GitLab fragments against the job commit' do
     fragment('a', node: '3', process: '1')
     stub_ci(CI_COMMIT_SHA: 'abc123', CI_PIPELINE_ID: '1201')
