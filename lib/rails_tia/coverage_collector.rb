@@ -1,4 +1,5 @@
 require 'coverage'
+require 'securerandom'
 require 'set'
 require 'rails_tia'
 require 'rails_tia/run_report'
@@ -10,7 +11,10 @@ module RailsTia
     def initialize
       @config = RailsTia.config
       @root = @config.root.end_with?('/') ? @config.root : "#{@config.root}/"
-      @map = Map.new(generated_at: Time.now, commit_sha: RailsTia.commit_sha, run_id: RailsTia.run_id)
+      @worker = Map::Worker.current
+      # Generate once: the Minitest collector replaces its startup placeholder at the same path.
+      @fragment_token = SecureRandom.hex(8)
+      @map = Map.new(generated_at: Time.now, commit_sha: RailsTia.commit_sha, run_id: RailsTia.run_id, worker: @worker)
       @report = RunReport.for('map_worker', @config)
       @coverage_calls = 0
       @example_count = 0
@@ -68,12 +72,13 @@ module RailsTia
       end
     end
 
-    # Write a separate file for each parallel_tests process and CI node.
-    # Reusing a filename would let processes overwrite dependencies recorded by other processes.
+    # Reusing a filename would let one process overwrite dependencies recorded by another. CI_NODE_INDEX and
+    # TEST_ENV_NUMBER can repeat, for example in every container of a matrix, so a random part keeps names unique.
     def fragment_path
       return ENV['RAILS_TIA_FRAGMENT_PATH'] if ENV['RAILS_TIA_FRAGMENT_PATH']
 
-      File.join(@config.map_fragment_dir, "map-#{fragment_suffix}.json.gz")
+      name = [@worker.node, @worker.process, @fragment_token].compact.join('-').gsub(/[^\w.-]/, '_')
+      File.join(@config.map_fragment_dir, "map-#{name}.json.gz")
     end
 
     private
@@ -84,11 +89,6 @@ module RailsTia
       @rails_support&.unsubscribe
       @action_view_support&.unsubscribe
       @rails_support = @action_view_support = nil
-    end
-
-    def fragment_suffix
-      parts = [ENV['CI_NODE_INDEX'], ENV['TEST_ENV_NUMBER']].map { |v| v.to_s.empty? ? nil : v }.compact
-      parts.empty? ? Process.pid.to_s : parts.join('-')
     end
 
     def coverage_result

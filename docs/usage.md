@@ -60,7 +60,15 @@ After a successful run, gather the fragments from every node and process in `map
 bundle exec rails-tia map merge
 ```
 
-Fragment names use `CI_NODE_INDEX` and `TEST_ENV_NUMBER` when set. To customize paths, set `RAILS_TIA_FRAGMENT_PATH` per worker or pass `--fragments DIR` and `--output PATH` to `map merge`. Fragments recorded at different commits fail the merge. A failed test or hook marks the map stale and triggers a full run at selection.
+Each fragment records the worker that wrote it: its node from `CI_NODE_INDEX` and its process from `TEST_ENV_NUMBER`. An empty `TEST_ENV_NUMBER`, which parallel_tests uses for its first process, and an unset one both count as process 1. Fragment names start with these values and end with a random part, such as `map-unit-0-2-1f0c9a7e3b5d2486.json.gz`, so fragments from different containers do not overwrite each other. To customize paths, set `RAILS_TIA_FRAGMENT_PATH` per worker or pass `--fragments DIR` and `--output PATH` to `map merge`. Fragments recorded at different commits fail the merge. A failed test or hook marks the map stale and triggers a full run at selection.
+
+For parallel collection, tell `map merge` which workers to expect. `--expect-nodes` takes a comma-separated list of `CI_NODE_INDEX` values, and `--expect-processes N` expects processes 1 through N on each node. Without `--expect-nodes`, the fragments must come from processes without `CI_NODE_INDEX`, and without `--expect-processes`, each node must run one process.
+
+```bash
+bundle exec rails-tia map merge --expect-nodes unit-0,unit-1,system-0 --expect-processes 2
+```
+
+The merge fails without writing a map if a fragment is missing, comes from an unexpected or repeated worker, records no worker, contains no test files, or comes from another commit or CI run. In CI, where `GITHUB_SHA` or `CI_COMMIT_SHA` and `GITHUB_RUN_ID` or `CI_PIPELINE_ID` are set, every fragment must match the merging job's commit and run, so merge in the same CI run as the workers. Outside CI, the fragments only need to match each other. A stale fragment from a failed test or hook still counts as present and makes the merged map stale. In a GitLab map job, the [GitLab checks](gitlab-ci.md#map-job) also run and reject it.
 
 After the first merge, run `bundle exec rails-tia doctor` to check your configuration, test discovery, map freshness, CI adapter, and static mappings. If a fresh map omits discovered test files, the map check still passes and reports the count and the first five paths.
 

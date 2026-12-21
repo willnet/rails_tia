@@ -60,7 +60,15 @@ Minitest での収集中は SimpleCov を無効にしてください。コレク
 bundle exec rails-tia map merge
 ```
 
-フラグメントの名前には、設定されていれば `CI_NODE_INDEX` と `TEST_ENV_NUMBER` が使われます。パスを変えるには、ワーカーごとに `RAILS_TIA_FRAGMENT_PATH` を設定するか、`map merge` に `--fragments DIR` と `--output PATH` を渡します。異なるコミットで記録されたフラグメントがあるとマージは失敗します。テストやフックが失敗するとマップは stale として記録され、テストの選択時に全件実行になります。
+各フラグメントには、それを書いたワーカーとして、`CI_NODE_INDEX` によるノードと `TEST_ENV_NUMBER` によるプロセスが記録されます。parallel_tests が最初のプロセスに使う空の `TEST_ENV_NUMBER` と、未設定の場合は、どちらもプロセス 1 とみなします。フラグメントの名前は、`map-unit-0-2-1f0c9a7e3b5d2486.json.gz` のように、これらの値で始まり、ランダムな文字列で終わります。そのため、別のコンテナのフラグメントどうしが上書きし合うことはありません。パスを変えるには、ワーカーごとに `RAILS_TIA_FRAGMENT_PATH` を設定するか、`map merge` に `--fragments DIR` と `--output PATH` を渡します。異なるコミットで記録されたフラグメントがあるとマージは失敗します。テストやフックが失敗するとマップは stale として記録され、テストの選択時に全件実行になります。
+
+並列で収集する場合は、想定するワーカーを `map merge` に指定してください。`--expect-nodes` には `CI_NODE_INDEX` の値をカンマ区切りで渡し、`--expect-processes N` を指定すると各ノードにプロセス 1 から N までを求めます。`--expect-nodes` を省略すると、フラグメントは `CI_NODE_INDEX` のないプロセスのものである必要があります。`--expect-processes` を省略すると、各ノードのプロセスは 1 つとみなします。
+
+```bash
+bundle exec rails-tia map merge --expect-nodes unit-0,unit-1,system-0 --expect-processes 2
+```
+
+フラグメントが欠けている場合、想定外のワーカーや重複したワーカーのものがある場合、ワーカーが記録されていない場合、テストファイルを含まない場合、別のコミットや CI の実行のものが混ざっている場合は、マップを書き込まずにマージが失敗します。`GITHUB_SHA` または `CI_COMMIT_SHA` と、`GITHUB_RUN_ID` または `CI_PIPELINE_ID` が設定されている CI では、すべてのフラグメントがマージするジョブのコミットと実行に一致する必要があります。ワーカーと同じ CI の実行の中でマージしてください。CI の外では、フラグメントどうしが一致していれば十分です。テストやフックの失敗による stale なフラグメントは、そろっているものとして数え、マージ済みのマップを stale にします。GitLab のマップジョブでは [GitLab 用の確認](gitlab-ci.md#マップジョブ)も行われ、そのフラグメントは拒否されます。
 
 最初のマージの後に `bundle exec rails-tia doctor` を実行すると、設定、テストの検出、マップの鮮度、CI アダプター、静的マッピングを確認できます。stale でないマップに、検出されたテストファイルの一部が含まれていない場合でも、マップの確認は成功し、その件数と最初の 5 つのパスが表示されます。
 

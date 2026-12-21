@@ -171,7 +171,14 @@ module RailsTia
       parse!('map merge') do |parser|
         parser.on('--fragments DIR', 'Map fragment directory') { |v| @options[:fragments] = v }
         parser.on('-o', '--output PATH', 'Merged map output path') { |v| @options[:output] = v }
+        parser.on('--expect-nodes LIST', 'Comma-separated CI_NODE_INDEX values that must each send fragments') do |v|
+          (@options[:expect_nodes] ||= []).concat(v.split(',', -1))
+        end
+        parser.on('--expect-processes N', 'Fragments required from each node, one per process 1 to N') do |v|
+          @options[:expect_processes] = v
+        end
       end
+      expected = expected_workers
 
       dir = @options[:fragments] || config.map_fragment_dir
       fragments = Dir.glob(File.join(dir, '*.json*')).sort
@@ -180,12 +187,27 @@ module RailsTia
         return 1
       end
 
+      validation = expected ? { expected_workers: expected } : {}
       commit = ENV['CI_COMMIT_SHA']
       if commit && %w[auto gitlab].include?(config.ci_adapter)
-        merge_fragments(fragments, expected_commit: commit, max_age_days: config.map_max_age_days)
-      else
-        merge_fragments(fragments)
+        validation.merge!(expected_commit: commit, max_age_days: config.map_max_age_days)
       end
+      merge_fragments(fragments, **validation)
+    end
+
+    def expected_workers
+      nodes = @options[:expect_nodes]
+      processes = @options[:expect_processes]
+      return if nodes.nil? && processes.nil?
+
+      if nodes && (nodes.any?(&:empty?) || nodes.uniq.size != nodes.size)
+        raise RailsTia::Error, '--expect-nodes must list distinct, non-empty CI_NODE_INDEX values'
+      end
+      count = processes.nil? ? 1 : Integer(processes, 10, exception: false)
+      raise RailsTia::Error, '--expect-processes must be a positive integer' unless count&.positive?
+
+      require 'rails_tia/expected_workers'
+      ExpectedWorkers.new(nodes: nodes || [nil], processes: count, commit_sha: RailsTia.commit_sha, run_id: RailsTia.run_id)
     end
 
     def map_fetch
