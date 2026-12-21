@@ -46,6 +46,23 @@ RSpec.describe RailsTia::Map do
       expect(described_class.new.load_hash(map.to_h.except('run_id')).run_id).to be_nil
     end
 
+    it 'round-trips the worker of a fragment and omits it from maps without one' do
+      expect(map.to_h).not_to have_key('worker')
+      map.worker = described_class::Worker.new('unit-0', '2')
+
+      loaded = described_class.new.load_hash(JSON.parse(JSON.generate(map.to_h)))
+
+      expect(map.to_h.fetch('worker')).to eq('node' => 'unit-0', 'process' => '2')
+      expect(loaded.worker).to eq described_class::Worker.new('unit-0', '2')
+    end
+
+    [{ 'process' => 1 }, { 'node' => 0, 'process' => '1' }, { 'node' => 'unit-0' }, 'unit-0'].each do |worker|
+      it "rejects an invalid worker #{worker.inspect}" do
+        expect { described_class.new.load_hash(map.to_h.merge('worker' => worker)) }
+          .to raise_error(described_class::FormatError, /invalid worker/)
+      end
+    end
+
     it 'reads an uncompressed map' do
       Dir.mktmpdir do |dir|
         path = map.dump(File.join(dir, 'map.json'))
@@ -118,6 +135,16 @@ RSpec.describe RailsTia::Map do
         expect(merged.commit_sha).to eq 'abc123'
         expect(merged.generated_at).to eq Time.utc(2026, 9, 1)
         expect(merged.specs).to contain_exactly('spec/a_spec.rb', 'spec/b_spec.rb', 'spec/c_spec.rb')
+      end
+    end
+
+    it 'records no worker in the merged map, even for a single fragment' do
+      Dir.mktmpdir do |dir|
+        path = described_class.new(worker: described_class::Worker.new('0', '1'))
+          .add('spec/a_spec.rb', []).dump(File.join(dir, 'a.json.gz'))
+
+        expect(described_class.merge_files([path]).worker).to be_nil
+        expect(described_class.merge_files([path]).to_h).not_to have_key('worker')
       end
     end
 
@@ -204,6 +231,22 @@ RSpec.describe RailsTia::Map do
 
     it 'treats the map as stale when its generation time is unknown' do
       expect(described_class.new.stale?(max_age_days: 3)).to be true
+    end
+  end
+
+  describe described_class::Worker do
+    {
+      [nil, nil] => [nil, '1'],
+      ['', ''] => [nil, '1'],
+      ['unit-0', ''] => %w(unit-0 1),
+      ['unit-0', '1'] => %w(unit-0 1),
+      %w(3 2) => %w(3 2),
+    }.each do |(node, process), expected|
+      it "identifies CI_NODE_INDEX=#{node.inspect} TEST_ENV_NUMBER=#{process.inspect} as #{expected.inspect}" do
+        worker = described_class.current('CI_NODE_INDEX' => node, 'TEST_ENV_NUMBER' => process)
+
+        expect(worker.to_a).to eq expected
+      end
     end
   end
 end

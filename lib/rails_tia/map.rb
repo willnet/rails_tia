@@ -15,7 +15,23 @@ module RailsTia
 
     class FormatError < StandardError; end
 
+    # The CI node and process that collected a fragment. parallel_tests leaves TEST_ENV_NUMBER empty
+    # for its first process, so that process and a run without parallel_tests both count as process 1.
+    Worker = Struct.new(:node, :process) do
+      def self.current(env = ENV)
+        node = env['CI_NODE_INDEX'].to_s
+        process = env['TEST_ENV_NUMBER'].to_s
+        new(node.empty? ? nil : node, process.empty? ? '1' : process)
+      end
+
+      def to_s
+        node ? "node #{node} process #{process}" : "process #{process}"
+      end
+    end
+
     attr_reader :generated_at, :commit_sha, :run_id
+    # Only fragments identify a worker. A merged map describes several.
+    attr_accessor :worker
 
     class << self
       # Report corrupted files, such as truncated gzip or JSON, as FormatError with the path
@@ -32,10 +48,11 @@ module RailsTia
 
       # Merge fragments produced by parallel_tests processes and CI nodes.
       # Start from the first fragment, because merging into a blank map would drop its run_id.
-      def merge_files(paths, **validation, &on_fragment)
+      def merge_files(paths, expected_workers: nil, **validation, &on_fragment)
         merged = paths.reduce(nil) do |map, path|
           fragment = load(path, &on_fragment)
           fragment.validate_fragment!(path, **validation) unless validation.empty?
+          expected_workers&.add(fragment, path)
           next fragment if map.nil?
 
           begin
@@ -44,7 +61,8 @@ module RailsTia
             raise FormatError, "Cannot merge #{path}: #{e.message}"
           end
         end
-        merged || new
+        expected_workers&.verify_complete!
+        (merged || new).tap { |map| map.worker = nil }
       end
 
       private
@@ -61,12 +79,13 @@ module RailsTia
       end
     end
 
-    def initialize(generated_at: nil, commit_sha: nil, run_id: nil)
+    def initialize(generated_at: nil, commit_sha: nil, run_id: nil, worker: nil)
       @specs = Set.new
       @edges = {}
       @generated_at = generated_at
       @commit_sha = commit_sha
       @run_id = run_id
+      @worker = worker
     end
 
     def add(spec, sources)
@@ -156,15 +175,19 @@ module RailsTia
       spec_index = spec_list.each_with_index.to_h
       source_list = @edges.keys.sort
 
-      {
+      metadata = {
         'format_version' => FORMAT_VERSION,
         'generated_at' => @generated_at&.utc&.iso8601,
         'commit_sha' => @commit_sha,
         'run_id' => @run_id,
+      }
+      # Omit the key for merged maps so their map IDs match those of maps written without worker support.
+      metadata['worker'] = { 'node' => @worker.node, 'process' => @worker.process } if @worker
+      metadata.merge(
         'specs' => spec_list,
         'sources' => source_list,
         'edges' => source_list.map { |source| @edges[source].map { |spec| spec_index[spec] }.sort },
-      }
+      )
     end
 
     def load_hash(hash)
@@ -200,10 +223,22 @@ module RailsTia
       raise FormatError, "invalid run_id: #{run_id.inspect}" unless run_id.nil? || run_id.is_a?(String)
 
       @run_id = run_id
+      @worker = parse_worker(hash['worker'])
       self
     end
 
     private
+
+    def parse_worker(value)
+      return nil if value.nil?
+
+      node, process = value.values_at('node', 'process') if value.is_a?(Hash)
+      unless (node.nil? || node.is_a?(String)) && process.is_a?(String)
+        raise FormatError, "invalid worker: #{value.inspect}"
+      end
+
+      Worker.new(node, process)
+    end
 
     def parse_time(value)
       return nil if value.nil?

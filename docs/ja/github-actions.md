@@ -86,7 +86,7 @@ Minitest では、RSpec での収集のステップを [Minitest のコマンド
 
 ## マトリックスでマップを収集する
 
-`jobs` の下で、`map` を次の 2 つのジョブに置き換えます。各ワーカーは、`spec/**/*_spec.rb` のうち担当分に対して RSpec のプロセスを 1 つ実行します。スイートで別のパターンを使っている場合は、分割の処理を合わせてください。マージのジョブがすべてを受け取れるよう、シャードごとにフラグメントのファイル名とアーティファクト名を変えてください。[アーティファクトの受け渡しの例](https://github.com/actions/download-artifact/blob/v4/README.md#download-multiple-filtered-artifacts-to-the-same-directory)を参照してください。
+`jobs` の下で、`map` を次の 2 つのジョブに置き換えます。各ワーカーは、`spec/**/*_spec.rb` のうち担当分に対して RSpec のプロセスを 1 つ実行します。スイートで別のパターンを使っている場合は、分割の処理を合わせてください。マージのジョブがすべてのフラグメントを受け取り、欠けていないことを確認できるよう、シャードごとに `CI_NODE_INDEX` とアーティファクト名を変えてください。[アーティファクトの受け渡しの例](https://github.com/actions/download-artifact/blob/v4/README.md#download-multiple-filtered-artifacts-to-the-same-directory)を参照してください。
 
 ```yaml
 map-shard:
@@ -118,7 +118,7 @@ map-shard:
     - uses: actions/upload-artifact@v4
       with:
         name: rails-tia-fragments-${{ matrix.shard }}
-        path: tmp/rails_tia/fragments/map-${{ matrix.shard }}.json.gz
+        path: tmp/rails_tia/fragments/map-*.json.gz
         if-no-files-found: error
         overwrite: true
 
@@ -136,10 +136,7 @@ map-merge:
         path: tmp/rails_tia/fragments
         merge-multiple: true
     - name: Merge both shards
-      run: |
-        test -s tmp/rails_tia/fragments/map-0.json.gz
-        test -s tmp/rails_tia/fragments/map-1.json.gz
-        bundle exec rails-tia map merge
+      run: bundle exec rails-tia map merge --expect-nodes 0,1
     - uses: actions/upload-artifact@v4
       with:
         name: rails-tia-map
@@ -148,4 +145,4 @@ map-merge:
         overwrite: true
 ```
 
-マージのジョブは、すべてのシャードが成功した後に実行されます。シャードの数を変える場合や、1 つのシャードで複数のプロセスを実行する場合は、確認するフラグメントのパスを更新し、すべてをアップロードしてください。各シャードの中では、プロセスごとに異なる `TEST_ENV_NUMBER` を設定してください。設定した `map_artifact_name` を使い、マージ済みのマップを 1 つだけ含むのは、最後のアーティファクトだけです。
+マージのジョブは、すべてのシャードが成功した後に実行されます。`--expect-nodes` にはマトリックスのすべての `CI_NODE_INDEX` を並べる必要があるため、シャードを変えたら更新してください。parallel_tests などで 1 つのシャードに複数のプロセスを実行する場合は、プロセスごとに異なる `TEST_ENV_NUMBER` を設定し、プロセスの数を `--expect-processes` に渡してください。フラグメントの名前にはランダムな文字列が含まれるため、別のシャードのプロセスとは `TEST_ENV_NUMBER` が同じでもかまいません。複数のマトリックスからフラグメントを集める場合は、`unit-0` と `system-0` のようにノードの値を分け、分割の処理で数値のインデックスが必要なら別の変数で管理してください。設定した `map_artifact_name` を使い、マージ済みのマップを 1 つだけ含むのは、最後のアーティファクトだけです。

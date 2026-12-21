@@ -35,7 +35,7 @@ rspec-map:
       # Logs, coverage, and other reports can share the artifacts.
 ```
 
-`map merge` validates every fragment before writing the node map. Each fragment must contain at least one test file, be no older than `map.max_age_days`, and match `CI_COMMIT_SHA`. An empty worker fragment fails the merge even if other workers recorded tests.
+`map merge` validates every fragment before writing the node map. Each fragment must contain at least one test file, be no older than `map.max_age_days`, and match `CI_COMMIT_SHA`. An empty worker fragment fails the merge even if other workers recorded tests. If a node runs several processes, for example with parallel_tests, pass the process count to `--expect-processes` so a process that wrote no fragment also fails the merge. GitLab sets `CI_NODE_INDEX` in numeric parallel jobs, so also pass `--expect-nodes "$CI_NODE_INDEX"` there. See [merging the fragments](usage.md#merge-the-fragments) for the checks.
 
 A fixed `.json` or `.json.gz` path lets GitLab serve a single file per node. With a directory or glob (including the default `tmp/rails_tia/fragments`), fetch downloads each node's archive and reads all matching fragments.
 
@@ -43,7 +43,7 @@ A fixed `.json` or `.json.gz` path lets GitLab serve a single file per node. Wit
 
 To merge all fragments in one job, upload each node's fragments with distinct filenames. Give the merge job `needs: [rspec-map]`, run `bundle exec rails-tia map merge`, and publish `tmp/rails_tia/map.json.gz`. Set `map_job_name` to this job and `map_artifact_path` to its published file. See the [matrix example](github-actions.md#collect-a-map-across-a-matrix).
 
-rails_tia sees only the merge job, so it cannot check that every node's fragments reached it. Keep the merge job's default `when: on_success`. A merge job that runs after a failed node can publish an incomplete map that `map fetch` accepts.
+`map fetch` sees only the merge job, so it cannot check that every node's fragments reached it. List every node in `--expect-nodes`, such as `--expect-nodes 1,2,3,4` for `parallel: 4`, so the merge fails instead of publishing a map without a node's fragments. Keep the merge job's default `when: on_success` so it does not run after a failed node.
 
 ## Merge request job
 

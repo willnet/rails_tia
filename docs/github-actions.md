@@ -86,7 +86,7 @@ Selection falls back to the full suite if no successful run matches the baseline
 
 ## Collect a map across a matrix
 
-Under `jobs`, replace `map` with the two jobs below. Each worker runs one RSpec process on its share of `spec/**/*_spec.rb`. Adapt the splitter if your suite uses another pattern. Give every shard a distinct fragment filename and artifact name so the merge job receives them all. See the [artifact transfer example](https://github.com/actions/download-artifact/blob/v4/README.md#download-multiple-filtered-artifacts-to-the-same-directory).
+Under `jobs`, replace `map` with the two jobs below. Each worker runs one RSpec process on its share of `spec/**/*_spec.rb`. Adapt the splitter if your suite uses another pattern. Give every shard a distinct `CI_NODE_INDEX` and artifact name so the merge job receives every fragment and can check that none is missing. See the [artifact transfer example](https://github.com/actions/download-artifact/blob/v4/README.md#download-multiple-filtered-artifacts-to-the-same-directory).
 
 ```yaml
 map-shard:
@@ -118,7 +118,7 @@ map-shard:
     - uses: actions/upload-artifact@v4
       with:
         name: rails-tia-fragments-${{ matrix.shard }}
-        path: tmp/rails_tia/fragments/map-${{ matrix.shard }}.json.gz
+        path: tmp/rails_tia/fragments/map-*.json.gz
         if-no-files-found: error
         overwrite: true
 
@@ -136,10 +136,7 @@ map-merge:
         path: tmp/rails_tia/fragments
         merge-multiple: true
     - name: Merge both shards
-      run: |
-        test -s tmp/rails_tia/fragments/map-0.json.gz
-        test -s tmp/rails_tia/fragments/map-1.json.gz
-        bundle exec rails-tia map merge
+      run: bundle exec rails-tia map merge --expect-nodes 0,1
     - uses: actions/upload-artifact@v4
       with:
         name: rails-tia-map
@@ -148,4 +145,4 @@ map-merge:
         overwrite: true
 ```
 
-The merge job runs after every shard succeeds. If you change the shard count or run multiple processes per shard, update the expected fragment paths and upload all of them. Set a distinct `TEST_ENV_NUMBER` per process within each shard. Only the final artifact uses the configured `map_artifact_name` and contains a single merged map.
+The merge job runs after every shard succeeds. `--expect-nodes` must list every `CI_NODE_INDEX` in the matrix, so update it when you change the shards. To run several processes per shard, for example with parallel_tests, give each process a distinct `TEST_ENV_NUMBER` and pass the process count to `--expect-processes`. Processes in different shards can share a `TEST_ENV_NUMBER`, because fragment names include a random part. If several matrices contribute fragments, give their nodes distinct values such as `unit-0` and `system-0`, and keep any numeric index your splitter needs in another variable. Only the final artifact uses the configured `map_artifact_name` and contains a single merged map.
