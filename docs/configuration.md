@@ -105,7 +105,7 @@ These settings apply during map collection.
 | `rails.action_view` | `true` | Track project templates, partials, and layouts rendered through ActionView. |
 | `rails.object_allocations` | `auto` | Track allocations on CRuby when Rails support is enabled. Set to `false` to disable the process-wide hook or `true` to require the native extension. |
 | `rails.constant_reads` | `true` | Resolve constant reads such as `Config::LIMIT` to project assignments using the existing line coverage. Applies when Rails tracking is enabled. |
-| `rails.app_dirs` | `[]` | Additional project-relative directories for allocation and constant tracking alongside `app/` and `lib/`, for example `[components, engines/billing]`. |
+| `rails.app_dirs` | `[]` | Additional project-relative directories for allocation and constant tracking alongside `app/` and `lib/`, for example `[components, engines/billing]`. A glob such as `packs/*/app` expands to the matching directories when the configuration loads, so new packs need no edit. An entry that names an existing directory is used as is, even if it contains glob characters. A glob that matches nothing adds nothing, and a match that resolves outside the project is an error. |
 | `described_class.enabled` | `true` | Track the definition files of an RSpec example's named `described_class` and its ancestors. Works independently of Rails. |
 
 ### Object allocations

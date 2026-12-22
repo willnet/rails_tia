@@ -12,6 +12,20 @@ RSpec.describe RailsTia::ConstantReads do
     end
   end
 
+  it 'reads definitions from the directories an app_dirs glob matches' do
+    with_project(%w(packs/billing/app/models/limits.rb spec/limits_spec.rb)) do |root|
+      File.write(File.join(root, 'packs/billing/app/models/limits.rb'), 'module Limits; MAX = 1; end')
+      File.write(File.join(root, 'spec/limits_spec.rb'), "def read\n  Limits::MAX\nend")
+      lines = [nil, 1, nil]
+
+      default = described_class.new(RailsTia::Configuration.new({}, root: root))
+      packs = described_class.new(RailsTia::Configuration.new({ 'rails' => { 'app_dirs' => ['packs/*/app'] } }, root: root))
+
+      expect(default.sources('spec/limits_spec.rb', lines, nil)).to be_empty
+      expect(packs.sources('spec/limits_spec.rb', lines, nil)).to eq(['packs/billing/app/models/limits.rb'])
+    end
+  end
+
   it 'uses configured definition directories and distinguishes absolute and relative names in runnable tests' do
     Dir.mktmpdir do |root|
       sources = {

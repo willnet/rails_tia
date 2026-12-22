@@ -11,6 +11,42 @@ RSpec.describe RailsTia::Configuration do
     end
   end
 
+  it 'rejects app_dirs globs that are absolute or leave the project' do
+    [['/srv/packs/*/app'], ['packs/../*/app']].each do |dirs|
+      expect { described_class.new({ 'rails' => { 'app_dirs' => dirs } }) }
+        .to raise_error(RailsTia::Error, /rails.app_dirs must be a list of project-relative directories or globs/)
+    end
+  end
+
+  it 'expands app_dirs globs to the directories that exist in the project' do
+    with_project(%w(packs/billing/app/a.rb packs/billing/lib/b.rb packs/users/app/c.rb packs/app components/d.rb)) do |root|
+      config = described_class.new({ 'rails' => { 'app_dirs' => ['packs/*/app', 'packs/*/lib', 'packs/{billing,users}/app/',
+                                                                  'packs/*/missing', 'components'] } }, root: root)
+
+      expect(config.app_dirs)
+        .to eq(%w(app lib packs/billing/app packs/users/app packs/billing/lib components))
+    end
+  end
+
+  it 'keeps an app_dirs entry that names an existing directory even when it contains glob characters' do
+    with_project(%w(packs/billing[v1]/app/a.rb packs/billingv/app/b.rb)) do |root|
+      config = described_class.new({ 'rails' => { 'app_dirs' => ['packs/billing[v1]/app'] } }, root: root)
+
+      expect(config.app_dirs).to eq(['app', 'lib', 'packs/billing[v1]/app'])
+    end
+  end
+
+  it 'rejects an app_dirs glob that matches a directory linked from outside the project' do
+    Dir.mktmpdir do |outside|
+      with_project(%w(packs/billing/app/a.rb)) do |root|
+        File.symlink(outside, File.join(root, 'packs/shared'))
+
+        expect { described_class.new({ 'rails' => { 'app_dirs' => ['packs/*'] } }, root: root) }
+          .to raise_error(RailsTia::Error, %r{"packs/\*" matches packs/shared, which resolves outside the project})
+      end
+    end
+  end
+
   it 'rejects the former commit message token key so its tokens cannot be ignored' do
     old = { 'full_run' => { 'commit_message_tokens' => ['[run all tests]'] } }
 
