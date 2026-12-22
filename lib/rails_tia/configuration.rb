@@ -15,6 +15,7 @@ module RailsTia
       'spec_glob' => 'spec/**/*_spec.rb',
       # The single line emitted by select for a full run; use a value accepted by RSpec or a splitting script.
       'full_run_token' => 'spec',
+      'select_unmapped_specs' => true,
       'map' => {
         'fragment_dir' => 'tmp/rails_tia/fragments',
         'path' => 'tmp/rails_tia/map.json.gz',
@@ -98,11 +99,8 @@ module RailsTia
         warn '[rails_tia] rails.form_allocations is deprecated; use rails.object_allocations to configure tracking for all application classes'
         @data.fetch('rails')['object_allocations'] = rails.fetch('form_allocations')
       end
-      @constant_reads = case dig('rails', 'constant_reads')
-                        when true, 'true' then true
-                        when false, 'false' then false
-                        else raise Error, 'rails.constant_reads must be true or false'
-                        end
+      @constant_reads = boolean('rails.constant_reads', dig('rails', 'constant_reads'))
+      @select_unmapped_specs = boolean('select_unmapped_specs', @data['select_unmapped_specs'])
       @allocation_mode = case dig('rails', 'object_allocations')
                          when true, 'true' then true
                          when false, 'false' then false
@@ -113,6 +111,7 @@ module RailsTia
 
     def spec_glob = @data.fetch('spec_glob')
     def full_run_token = @data.fetch('full_run_token')
+    def select_unmapped_specs? = @select_unmapped_specs
     def metrics_path = absolute(@data.fetch('metrics_path'))
 
     def map_fragment_dir = absolute(dig('map', 'fragment_dir'))
@@ -151,8 +150,9 @@ module RailsTia
       defined?(::Rails) ? true : false
     end
 
+    # Overlapping brace alternatives such as spec/{**,models}/*_spec.rb make Dir.glob return a file twice.
     def all_specs
-      Dir.chdir(@root) { Dir.glob(spec_glob).sort }
+      Dir.chdir(@root) { Dir.glob(spec_glob).uniq.sort }
     end
 
     def full_run_path?(path)
@@ -171,6 +171,14 @@ module RailsTia
     end
 
     private
+
+    def boolean(key, value)
+      case value
+      when true, 'true' then true
+      when false, 'false' then false
+      else raise Error, "#{key} must be true or false"
+      end
+    end
 
     def build_app_dirs
       extra = dig('rails', 'app_dirs')

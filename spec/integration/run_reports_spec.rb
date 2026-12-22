@@ -37,7 +37,7 @@ RSpec.describe 'CI run reports' do
     run_ruby(%w(-rrails_tia/boot -S rspec --require rails_tia/formatter --format RailsTia::Formatter) + args)
   end
 
-  it 'excludes mapped and changed specs from unmapped specs when the glob starts with ./' do
+  it 'selects unmapped specs and reports them without mapped and changed specs when the glob starts with ./' do
     File.write(File.join(@root, '.rails_tia.yml'), "spec_glob: ./spec/**/*_spec.rb\n")
     Dir.mkdir(File.join(@root, 'spec'))
     %w[mapped changed missing].each { |name| File.write(File.join(@root, "spec/#{name}_spec.rb"), '') }
@@ -47,8 +47,27 @@ RSpec.describe 'CI run reports' do
 
     out, err, status = cli('select', '--changed-files-from', 'changes')
     expect(status).to be_success, err
-    expect(out.lines(chomp: true)).to eq %w[spec/changed_spec.rb spec/mapped_spec.rb]
-    expect(records('select').values.fetch(0)).to include('unmapped_specs' => ['spec/missing_spec.rb'], 'unmapped_spec_count' => 1)
+    expect(out.lines(chomp: true)).to eq %w[spec/changed_spec.rb spec/mapped_spec.rb spec/missing_spec.rb]
+    expect(err).to include('Selected 1 spec missing from the map: spec/missing_spec.rb')
+    expect(records('select').values.fetch(0)).to include(
+      'unmapped_specs' => ['spec/missing_spec.rb'], 'unmapped_spec_count' => 1, 'added_unmapped_spec_count' => 1,
+    )
+  end
+
+  it 'selects and counts each spec once when alternatives in the glob overlap' do
+    File.write(File.join(@root, '.rails_tia.yml'), "spec_glob: 'spec/{**,models}/*_spec.rb'\n")
+    FileUtils.mkdir_p(File.join(@root, 'spec/models'))
+    %w[spec/mapped_spec.rb spec/models/missing_spec.rb].each { |path| File.write(File.join(@root, path), '') }
+    config = RailsTia::Configuration.load(root: @root)
+    RailsTia::Map.new(generated_at: Time.now).add('spec/mapped_spec.rb', ['lib/a.rb']).dump(config.map_path)
+    File.write(File.join(@root, 'changes'), "README.md\n")
+
+    out, err, status = cli('select', '--changed-files-from', 'changes')
+    expect(status).to be_success, err
+    expect(out).to eq("spec/models/missing_spec.rb\n")
+    expect(records('select').values.fetch(0)).to include(
+      'total_spec_count' => 2, 'spec_ratio' => 0.5, 'unmapped_spec_count' => 1, 'added_unmapped_spec_count' => 1,
+    )
   end
 
   it 'links measured worker output, a replayable map, a selection and a full-suite audit' do
@@ -105,7 +124,7 @@ RSpec.describe 'CI run reports' do
       'mapped_specs' => 1, 'static_specs' => 0, 'changed_spec' => false,
     )
     expect(selection).to include('unmatched_files' => [], 'unmatched_file_count' => 0,
-                                 'unmapped_specs' => [], 'unmapped_spec_count' => 0)
+                                 'unmapped_specs' => [], 'unmapped_spec_count' => 0, 'added_unmapped_spec_count' => 0)
 
     FileUtils.mkdir_p(File.join(@root, 'junit'))
     File.write(File.join(@root, 'junit/a.xml'), '<testsuite/>')

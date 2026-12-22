@@ -1,16 +1,17 @@
 module RailsTia
   # Select spec files affected by a list of changed files.
   #
-  # Take the union of three sources:
+  # Take the union of four sources:
   #   1. Reverse lookup in the coverage map (primary).
   #   2. Static mappings for new files, templates, and missed classes without executable bodies.
   #   3. Changed spec files themselves.
+  #   4. Specs that the map does not list, whose dependencies are unknown.
   #
   # A full-run rule replaces the selection with every spec. When the map is usable, the prediction is still
   # computed and returned separately so a full run can be audited against what the map would have selected.
   class Predictor
     Result = Struct.new(:full_run, :reason, :reason_code, :forced, :matches, :specs, :sources,
-                        :prediction, :prediction_error, :unmatched_files, keyword_init: true) do
+                        :prediction, :prediction_error, :unmatched_files, :added_unmapped_specs, keyword_init: true) do
       def full_run? = !!full_run
       def forced? = !!forced
     end
@@ -29,26 +30,25 @@ module RailsTia
       common = { reason: reason, reason_code: reason_code, forced: context.force_full_run?, sources: context.changed_files }
       return full_run(context, trace, **common) if reason
 
-      specs, matches, unmatched = predict(context, trace)
-      Result.new(full_run: false, matches: matches, specs: specs, prediction: specs, unmatched_files: unmatched,
-                 **common)
+      predicted = predict(context, trace)
+      Result.new(full_run: false, specs: predicted.fetch(:prediction), **predicted, **common)
     end
 
     private
 
     def full_run(context, trace, **common)
-      prediction = matches = unmatched = error = nil
+      predicted = {}
+      error = nil
       unless UNPREDICTABLE_REASONS.include?(common[:reason_code])
         begin
-          prediction, matches, unmatched = predict(context, trace)
+          predicted = predict(context, trace)
         rescue StandardError => e
           # Every spec runs regardless, so a failure to record the prediction must not fail the job.
           error = "#{e.class}: #{e.message}"
           warn "[rails_tia] Cannot compute the prediction for a full run: #{error}"
         end
       end
-      Result.new(full_run: true, specs: @config.all_specs, matches: matches, prediction: prediction,
-                 prediction_error: error, unmatched_files: unmatched, **common)
+      Result.new(full_run: true, specs: @config.all_specs, prediction_error: error, **predicted, **common)
     end
 
     def predict(context, trace)
@@ -75,7 +75,8 @@ module RailsTia
       end
 
       specs = exists.filter_map { |spec, present| spec if present }
-      [specs.sort, matches, unmatched.sort]
+      added = @config.select_unmapped_specs? ? @map.unmapped_specs(@config.all_specs) - specs : []
+      { prediction: (specs + added).sort, matches: matches, unmatched_files: unmatched.sort, added_unmapped_specs: added }
     end
 
     def spec_file?(path)

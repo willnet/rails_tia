@@ -28,6 +28,7 @@ map:
 | `spec_glob` | `spec/**/*_spec.rb` | Project-relative glob for discovering test files and selecting changed tests directly. A leading `./` is ignored so paths match the coverage map and Git diff. The Minitest preset uses `test/**/*_test.rb`, and the RSpec preset adds `packs/*/spec` when a project has it. |
 | `full_run_token` | `spec` | Single line printed by `select` for a full run. Use a value your runner accepts as one argument, or handle it in your selection script. The Minitest preset uses `test/`, and the RSpec preset for packs uses `__ALL_SPECS__`. |
 | `metrics_path` | `tmp/rails_tia/metrics.json` | Destination for JSON selection metrics. Override for one run with `select --metrics PATH`. |
+| `select_unmapped_specs` | `true` | Select every test file that matches `spec_glob` but is missing from the map, whatever changed. Set to `false` to select such files only through static mappings or their own changes. See [test files missing from the map](usage.md#test-files-missing-from-the-map). |
 
 ## Dependency map
 
