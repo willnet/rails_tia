@@ -105,7 +105,7 @@ map:
 | `rails.action_view` | `true` | ActionView で描画された、プロジェクト内のテンプレート、パーシャル、レイアウトを追跡します。 |
 | `rails.object_allocations` | `auto` | Rails のサポートが有効なとき、CRuby でオブジェクトの生成を追跡します。`false` にするとプロセス全体にかかるフックを無効にし、`true` にするとネイティブ拡張を必須にします。 |
 | `rails.constant_reads` | `true` | 既存の行カバレッジを使い、`Config::LIMIT` のような定数の参照を、プロジェクト内の代入に結び付けます。Rails の追跡が有効なときに適用されます。 |
-| `rails.app_dirs` | `[]` | オブジェクトの生成と定数の追跡で、`app/` と `lib/` に加えて対象にする、プロジェクトルートからの相対ディレクトリ。たとえば `[components, engines/billing]` です。 |
+| `rails.app_dirs` | `[]` | オブジェクトの生成と定数の追跡で、`app/` と `lib/` に加えて対象にする、プロジェクトルートからの相対ディレクトリ。たとえば `[components, engines/billing]` です。`packs/*/app` のような glob は、設定の読み込み時に一致するディレクトリに展開されるため、pack を追加しても設定を変える必要はありません。実在するディレクトリの名前を指定した場合は、glob の記号を含んでいてもそのまま使います。何にも一致しない glob は何も追加せず、プロジェクトの外を指すディレクトリに一致するとエラーになります。 |
 | `described_class.enabled` | `true` | RSpec の example の、名前のある `described_class` とその祖先の定義ファイルを追跡します。Rails とは独立して動作します。 |
 
 ### オブジェクトの生成

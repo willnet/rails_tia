@@ -175,10 +175,31 @@ module RailsTia
     def build_app_dirs
       extra = dig('rails', 'app_dirs')
       unless extra.is_a?(Array) && extra.all? { |dir| valid_application_directory?(dir) }
-        raise Error, 'rails.app_dirs must be a list of project-relative directories without .. components'
+        raise Error, 'rails.app_dirs must be a list of project-relative directories or globs without .. components'
       end
 
-      (%w[app lib] + extra).freeze
+      dirs = extra.flat_map { |dir| directory_glob?(dir) ? matching_directories(dir) : [dir] }
+      (%w[app lib] + dirs).uniq.freeze
+    end
+
+    # As a glob, an existing directory named packs/billing[v1] would not match itself and would silently go untracked.
+    def directory_glob?(dir)
+      dir.match?(/[*?\[{]/) && !File.directory?(File.join(@root, dir))
+    end
+
+    # Expand globs such as packs/*/app once, so constant and allocation tracking search the same directories.
+    def matching_directories(pattern)
+      Dir.glob(pattern, base: @root).filter_map do |match|
+        path = File.join(@root, match)
+        next unless File.directory?(path)
+
+        @real_root ||= File.join(File.realpath(@root), '')
+        unless File.join(File.realpath(path), '').start_with?(@real_root)
+          raise Error, "rails.app_dirs pattern #{pattern.inspect} matches #{match}, which resolves outside the project"
+        end
+
+        match.chomp('/')
+      end
     end
 
     def valid_application_directory?(dir)
