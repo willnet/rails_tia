@@ -7,6 +7,8 @@ module RailsTia
   class Fallback
     SAMPLE_SIZE = 5
     FORCE_ENV = 'RAILS_TIA_FORCE_FULL_RUN'.freeze
+    BASE_CHANGES = 'between the map commit and the base commit'.freeze
+    private_constant :BASE_CHANGES
 
     class InvalidForceValue < StandardError; end
 
@@ -31,8 +33,15 @@ module RailsTia
 
     def reason(context) = decision(context)&.last
 
+    # The rule that would apply with a map of the base commit and without the override.
+    def own_reason_code(context) = matched_rule(context.without_changes_since_map)&.first
+
     # Check forced runs last so reason_code keeps the rule that would apply without the override.
-    def decision(context)
+    def decision(context) = matched_rule(context) || forced(context)
+
+    private
+
+    def matched_rule(context)
       not_merge_request(context) ||
         missing_map ||
         stale_map ||
@@ -40,11 +49,8 @@ module RailsTia
         matched_title(context) ||
         matched_commit_message(context) ||
         too_many_changes(context) ||
-        matched_full_run_path(context) ||
-        forced(context)
+        matched_full_run_path(context)
     end
-
-    private
 
     def not_merge_request(context)
       return nil if context.merge_request?
@@ -92,16 +98,26 @@ module RailsTia
 
     def too_many_changes(context)
       limit = @config.max_changed_files
-      return nil if limit.nil? || context.changed_files.size <= limit
+      since_map = context.changed_files_since_map.to_a.size
+      total = context.changed_files.size + since_map
+      return nil if limit.nil? || total <= limit
 
-      ['changed_file_limit', "Too many changed files (#{context.changed_files.size} > #{limit})"]
+      detail = since_map.zero? ? '' : ", including #{since_map} #{BASE_CHANGES}"
+      ['changed_file_limit', "Too many changed files (#{total} > #{limit}#{detail})"]
     end
 
     def matched_full_run_path(context)
-      hit = context.changed_files.select { |path| @config.full_run_path?(path) }
+      hit = full_run_paths(context.changed_files)
+      return ['path', "Full-run path changed: #{self.class.sample(hit)}"] unless hit.empty?
+
+      hit = full_run_paths(context.changed_files_since_map.to_a)
       return nil if hit.empty?
 
-      ['path', "Full-run path changed: #{self.class.sample(hit)}"]
+      ['path', "Full-run path changed #{BASE_CHANGES}: #{self.class.sample(hit)}"]
+    end
+
+    def full_run_paths(paths)
+      paths.select { |path| @config.full_run_path?(path) }
     end
 
     def forced(context)

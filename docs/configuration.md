@@ -52,6 +52,8 @@ Any matching rule makes `select` print `full_run_token`.
 
 Each list must contain only non-empty strings.
 
+With the GitHub Actions adapter, `full_run.paths` and `full_run.max_changed_files` also cover files that differ between the map commit and the pull request's baseline. See [Spec selection and full-run fallback](design.md#spec-selection-and-full-run-fallback) for the reason.
+
 Title tokens apply until the title changes. Commit tokens apply only to pipelines for that commit. After a title or label change, CI may need a new pipeline to pick it up. See the [GitLab CI](gitlab-ci.md#merge-request-job) and [GitHub Actions](github-actions.md#rspec-workflow) guides.
 
 Excluding a file from `full_run.paths` leaves the map and static rules to select its tests. Ruby coverage cannot see locale YAML read as data. To run request specs when a locale changes, exclude `config/locales/**/*` from the preset's `config/**/*` rule using `full_run.exclude_paths`, then append this rule to `static_mapping`.

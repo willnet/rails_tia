@@ -125,6 +125,22 @@ RSpec.describe RailsTia::Metrics do
     end
   end
 
+  it 'counts the changes since the map apart from those of the merge request' do
+    with_project(SPECS) do |root|
+      map = RailsTia::Map.new(generated_at: Time.now).add('spec/a_spec.rb', %w(app/x.rb)).add('spec/b_spec.rb', [])
+      attributes = { specs: SPECS, full_run: true, reason_code: 'path', own_reason_code: nil }
+      compared = described_class.new(config: config_for(root), map: map, result: result(
+        **attributes, sources_since_map: %w(Gemfile.lock spec/c_spec.rb),
+      ))
+      not_compared = described_class.new(config: config_for(root), map: map, result: result(**attributes))
+
+      expect(compared.to_h).to include('reason_code' => 'path', 'own_reason_code' => nil,
+                                       'changed_file_count' => 1, 'changed_file_since_map_count' => 2)
+      expect(compared.unmapped_specs).to eq %w(spec/d_spec.rb)
+      expect(not_compared.to_h).to include('changed_file_count' => 1, 'changed_file_since_map_count' => nil)
+    end
+  end
+
   it 'lists missing specs for a full run, including one caused by a stale map' do
     with_project(SPECS) do |root|
       stale = RailsTia::Map.new(generated_at: Time.now - (30 * 86_400)).add('spec/a_spec.rb', %w(app/x.rb))

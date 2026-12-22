@@ -2,6 +2,7 @@ require 'fileutils'
 require 'stringio'
 require 'tmpdir'
 require 'zip'
+require 'rails_tia/ci/commit_diff'
 require 'rails_tia/ci/git'
 require 'rails_tia/http'
 
@@ -17,7 +18,27 @@ module RailsTia
       def changed_files
         return [] unless merge_request?
 
-        changed_paths("#{base_commit}..HEAD")
+        commit_diff.project_paths(pull_request_files)
+      end
+
+      # Comparing the map commit with HEAD directly would hide a file that the base branch changed and the
+      # pull request changed back, so the two ranges are listed separately.
+      def changed_files_since_map(map_commit)
+        return unless merge_request?
+        return [] if map_commit == base_commit
+
+        unless CommitDiff::FULL_SHA.match?(map_commit.to_s)
+          raise Error, "The map does not record a full commit SHA: #{map_commit.inspect}"
+        end
+
+        commit_diff.project_paths(commit_diff.repository_files(map_commit, base_commit) - pull_request_files)
+      rescue CommandError => e
+        raise Error, "Cannot compare map commit #{map_commit} with the pull request base #{base_commit}. " \
+                     "If the clone lacks the map commit, fetch it before running select. #{e.message}"
+      end
+
+      def base_sha
+        base_commit if merge_request?
       end
 
       def labels
@@ -64,6 +85,13 @@ module RailsTia
       end
 
       private
+
+      def commit_diff = @commit_diff ||= CommitDiff.new(@config.root)
+
+      # Include the files outside the project, because full-run paths and static mappings can name files such as
+      # the repository's workflows. Such a file can have the same path as a project file, so compare these paths
+      # before converting them.
+      def pull_request_files = @pull_request_files ||= commit_diff.repository_files(base_commit, 'HEAD')
 
       def base_commit
         # Derive the baseline from the checked-out merge commit so a moving base branch

@@ -123,11 +123,12 @@ module RailsTia
 
       # Validate the override before fetching the diff so a bad value fails without API calls.
       forced = Fallback.forced_by_env?
-      context, source, base_sha = select_context
+      context, source, adapter = select_context
       context.force_full_run = forced
       report = RunReport.for('select', config)
       map_id = nil
       map = load_map { |json| map_id = Digest::SHA256.hexdigest(json) }
+      compare_with_map(context, adapter, map) if adapter
       result = Predictor.new(config: config, map: map).call(context, trace: !!report)
 
       metrics = Metrics.new(config: config, result: result, junit_report: junit_report(@options[:junit_dir]),
@@ -137,11 +138,12 @@ module RailsTia
       metrics.write(@options[:metrics] || config.metrics_path, data: data)
       report&.write do
         data.merge(
-          'changed_files' => result.sources, 'selected_specs' => result.specs,
+          'changed_files' => result.sources, 'changed_files_since_map' => result.sources_since_map,
+          'selected_specs' => result.specs,
           'forced' => result.forced?, 'matches' => result.matches, 'unmatched_files' => result.unmatched_files,
           'unmapped_specs' => metrics.unmapped_specs,
           'prediction' => prediction, 'prediction_error' => result.prediction_error,
-          'changed_files_source' => source, 'base_sha' => base_sha,
+          'changed_files_source' => source, 'base_sha' => context.base_sha,
         )
       end
       puts(result.full_run? ? config.full_run_token : result.specs)
@@ -430,13 +432,26 @@ module RailsTia
         diff = Ci::CommitDiff.new(config.root)
         sha = diff.resolve(base)
         # The prediction checks the working tree for specs, so the diff always ends at the checkout.
-        [Context.new(changed_files: diff.changed_files(sha, 'HEAD'), merge_request: true), 'base', sha]
+        [Context.new(changed_files: diff.changed_files(sha, 'HEAD'), base_sha: sha, merge_request: true), 'base']
       elsif path
         lines = path == '-' ? $stdin.read : File.read(path)
-        [Context.new(changed_files: lines.split("\n").map(&:strip).reject(&:empty?), merge_request: true), 'file', nil]
+        [Context.new(changed_files: lines.split("\n").map(&:strip).reject(&:empty?), merge_request: true), 'file']
       else
-        [Ci.build(config).context, 'ci', nil]
+        adapter = Ci.build(config)
+        [adapter.context, 'ci', adapter]
       end
+    end
+
+    def compare_with_map(context, adapter, map)
+      reason_code, = Fallback.new(config: config, map: map).decision(context)
+      return if map.commit_sha.nil? || Predictor::UNPREDICTABLE_REASONS.include?(reason_code)
+
+      context.changed_files_since_map = adapter.changed_files_since_map(map.commit_sha)
+    rescue StandardError => e
+      # Every spec runs regardless once a rule matches, so only the prediction depends on the comparison.
+      raise unless reason_code
+
+      context.map_comparison_error = "#{e.class}: #{e.message}"
     end
 
     def ignore_patterns(paths)
