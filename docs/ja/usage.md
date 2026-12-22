@@ -40,6 +40,8 @@ bundle exec ruby -rrails_tia/boot -S rspec \
 
 同じ実行で SimpleCov のレポートも生成するには、`spec/coverage_setup.rb` に `require 'simplecov'` と `SimpleCov.start` を書き、`-rrails_tia/boot` の前に `-r./spec/coverage_setup` を渡します。`rails_helper.rb` で SimpleCov を開始している場合は、その設定を共通のファイルに移し、ヘルパーでは `require_relative 'coverage_setup'` を使ってください。通常の行カバレッジは有効のままにしてください。ブランチカバレッジは有効にしてもかまいません。one-shot の行カバレッジには対応していません。
 
+packs の中にもスペックがある場合は、[packs 用の収集のコマンド](#packs)を使ってください。
+
 ### Minitest
 
 Minitest のプリセットでは、システムテストも含めるために `test/` を渡します。
@@ -74,7 +76,7 @@ bundle exec rails-tia map merge --expect-nodes unit-0,unit-1,system-0 --expect-p
 
 ## テストを選択して実行する
 
-`select` は 1 行に 1 つのパスを出力し、該当するテストがなければ何も出力しません。マップがない場合、stale な場合、または全件実行ルールに一致した場合は、`full_run_token`（RSpec では `spec`、Minitest のプリセットでは `test/`）を 1 行だけ出力します。次の Bash スクリプトは、空白を含むパスを保ち、空の選択ではテストを実行せず、エラーを呼び出し元に伝えます。
+`select` は 1 行に 1 つのパスを出力し、該当するテストがなければ何も出力しません。マップがない場合、stale な場合、または全件実行ルールに一致した場合は、`full_run_token`（RSpec では `spec`、Minitest のプリセットでは `test/`、[packs](#packs) がある場合の RSpec のプリセットでは `__ALL_SPECS__`）を 1 行だけ出力します。次の Bash スクリプトは、空白を含むパスを保ち、空の選択ではテストを実行せず、エラーを呼び出し元に伝えます。
 
 ```bash
 #!/usr/bin/env bash
@@ -94,6 +96,64 @@ Minitest では、最後の行を `bundle exec ruby bin/rails test "${specs[@]}"
 一時的にスイート全体を実行するには、CI で `RAILS_TIA_FORCE_FULL_RUN` を `1` または `true` に設定します。選択に戻すには `0`、`false`、または空の値にします。それ以外の値はエラーになります。
 
 `select` は概要を標準エラー出力に送り、デフォルトでは `tmp/rails_tia/metrics.json` にメトリクスを書き込みます。出力先を変えるには `--metrics PATH` を、JUnit の実行時間から短縮できる時間を見積もるには `--junit-dir DIR` を使います。各フィールドの定義は[選択メトリクス](reports.md#選択メトリクス)を参照してください。
+
+### packs
+
+`packs/*/spec` があると、RSpec のプリセットはルートと pack の両方のスペックを対象にします。全件実行には `spec` と `packs` の 2 つの引数が必要になるため、プリセットは `__ALL_SPECS__` を出力し、スクリプトの中でこれを置き換えます。
+
+```bash
+#!/usr/bin/env bash
+set -e
+bundle exec rails-tia select > specs.txt
+[ -s specs.txt ] || exit 0
+
+specs=()
+while IFS= read -r spec; do
+  if [ "$spec" = '__ALL_SPECS__' ]; then
+    specs+=(spec packs)
+  else
+    specs+=("$spec")
+  fi
+done < specs.txt
+bundle exec rspec --pattern '**/*_spec.rb' "${specs[@]}"
+```
+
+マップを生成するときも、同じディレクトリを渡します。
+
+```bash
+bundle exec ruby -rrails_tia/boot -S rspec \
+  --require rails_tia/formatter --format RailsTia::Formatter \
+  --pattern '**/*_spec.rb' spec packs
+```
+
+`spec_helper.rb` や `rails_helper.rb` で `config.pattern` を設定している場合は、`--pattern` を外さないでください。`.rspec` がそのヘルパーを読み込んでいると、RSpec はファイルを探す前にそのパターンを適用するため、パスを 1 つ渡しただけでもスイート全体を実行することがあります。コマンドラインのオプションはこの設定より優先されます。
+
+プリセットが対象にするのは、`packs/` の直下にある pack です。`packs/shop/cart` のような深い階層の pack がある場合、`init` は `spec_glob` に一致しないスペックを一覧で表示するので、設定を自分で広げてください。`spec_glob` を広げるだけでは足りません。全件実行とマップの収集も `packs` を対象にしないと、それらのスペックが漏れます。次の例は、1 階層深い pack を加えるものです。単独の値は設定し直し、リストの項目は生成されたものに追加します。その pack で使っている慣例がほかにもあれば、生成されたルールにならって加えてください。
+
+```yaml
+spec_glob: '{spec,packs/*/spec,packs/*/*/spec}/**/*_spec.rb'
+full_run_token: '__ALL_SPECS__'
+
+rails:
+  app_dirs:
+    - packs/{*,*/*}/app
+    - packs/{*,*/*}/lib
+
+full_run:
+  paths:
+    - packs/*/*/config/**/*
+    - packs/*/*/spec/{support,factories,fixtures}/**/*
+
+static_mapping:
+  - source: 'packs/([^/]+/[^/]+)/app/(.+)\.rb'
+    test: 'packs/%s/spec/%s_spec.rb'
+  - source: 'packs/([^/]+/[^/]+)/lib/(.+)\.rb'
+    test: 'packs/%s/spec/lib/%s_spec.rb'
+```
+
+定数の追跡は、深い階層の pack のサポートファイルをインデックスしません。その `spec/support` は、全件実行パスに含めたままにしてください。
+
+packs-rails の RSpec 連携を使う場合など、`rspec spec` でスイート全体を実行できるプロジェクトでは、`full_run_token` を `spec` に戻し、この節の前にあるスクリプトを使えます。
 
 ### ローカルの Git と変更ファイルの指定
 

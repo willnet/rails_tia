@@ -40,6 +40,8 @@ bundle exec ruby -rrails_tia/boot -S rspec \
 
 To generate a SimpleCov report in the same run, put `require 'simplecov'` and `SimpleCov.start` in `spec/coverage_setup.rb` and pass `-r./spec/coverage_setup` before `-rrails_tia/boot`. If `rails_helper.rb` starts SimpleCov, move that setup into the shared file and use `require_relative 'coverage_setup'` in the helper. Keep ordinary line coverage enabled, with optional branch coverage. One-shot line coverage is unsupported.
 
+If your specs also live in packs, use the [collection command for packs](#packs).
+
 ### Minitest
 
 With the Minitest preset, pass `test/` to include system tests.
@@ -74,7 +76,7 @@ After the first merge, run `bundle exec rails-tia doctor` to check your configur
 
 ## Select and run tests
 
-`select` prints one path per line or nothing when no tests match. A missing or stale map, or a matching full-run rule, produces a single `full_run_token` (`spec` for RSpec, `test/` for the Minitest preset). This Bash script preserves paths with spaces, skips an empty selection, and propagates errors.
+`select` prints one path per line or nothing when no tests match. A missing or stale map, or a matching full-run rule, produces a single `full_run_token` (`spec` for RSpec, `test/` for the Minitest preset, `__ALL_SPECS__` for the RSpec preset with [packs](#packs)). This Bash script preserves paths with spaces, skips an empty selection, and propagates errors.
 
 ```bash
 #!/usr/bin/env bash
@@ -94,6 +96,64 @@ For Minitest, use `bundle exec ruby bin/rails test "${specs[@]}"` on the last li
 To run the full suite temporarily, set `RAILS_TIA_FORCE_FULL_RUN=1` or `true` in CI. Use `0`, `false`, or an empty value to resume selection. Other values raise an error.
 
 `select` sends its summary to standard error and writes metrics to `tmp/rails_tia/metrics.json` by default. Use `--metrics PATH` to change the output file or `--junit-dir DIR` to estimate time savings from JUnit timings. See the [selection metrics](reports.md#selection-metrics) for field definitions.
+
+### Packs
+
+When `packs/*/spec` exists, the RSpec preset covers root and pack specs. A full run then needs both `spec` and `packs` as arguments, so the preset prints `__ALL_SPECS__` and your script replaces it.
+
+```bash
+#!/usr/bin/env bash
+set -e
+bundle exec rails-tia select > specs.txt
+[ -s specs.txt ] || exit 0
+
+specs=()
+while IFS= read -r spec; do
+  if [ "$spec" = '__ALL_SPECS__' ]; then
+    specs+=(spec packs)
+  else
+    specs+=("$spec")
+  fi
+done < specs.txt
+bundle exec rspec --pattern '**/*_spec.rb' "${specs[@]}"
+```
+
+Pass the same directories when you generate the map.
+
+```bash
+bundle exec ruby -rrails_tia/boot -S rspec \
+  --require rails_tia/formatter --format RailsTia::Formatter \
+  --pattern '**/*_spec.rb' spec packs
+```
+
+Keep `--pattern` if `spec_helper.rb` or `rails_helper.rb` sets `config.pattern`. When `.rspec` requires that helper, RSpec applies its pattern before it looks for files, so even a single path can run the whole suite. The command-line option takes precedence.
+
+The preset covers packs directly under `packs/`. For deeper packs such as `packs/shop/cart`, `init` lists the specs that `spec_glob` does not match, and you need to extend the settings yourself. Widening `spec_glob` alone is not enough. Unless full runs and map collection also cover `packs`, they leave those specs out. This example adds packs one level deeper. Set the single values and append the list entries to the generated ones, and add the other generated conventions that those packs use.
+
+```yaml
+spec_glob: '{spec,packs/*/spec,packs/*/*/spec}/**/*_spec.rb'
+full_run_token: '__ALL_SPECS__'
+
+rails:
+  app_dirs:
+    - packs/{*,*/*}/app
+    - packs/{*,*/*}/lib
+
+full_run:
+  paths:
+    - packs/*/*/config/**/*
+    - packs/*/*/spec/{support,factories,fixtures}/**/*
+
+static_mapping:
+  - source: 'packs/([^/]+/[^/]+)/app/(.+)\.rb'
+    test: 'packs/%s/spec/%s_spec.rb'
+  - source: 'packs/([^/]+/[^/]+)/lib/(.+)\.rb'
+    test: 'packs/%s/spec/lib/%s_spec.rb'
+```
+
+Constant tracking does not index support files in deeper packs, so keep their `spec/support` in the full-run paths.
+
+A project whose full suite runs with `rspec spec`, for example through the packs-rails RSpec integration, can set `full_run_token` back to `spec` and use the script above this section.
 
 ### Local Git and explicit changes
 

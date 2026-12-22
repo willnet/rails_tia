@@ -1,10 +1,14 @@
-spec_glob: 'test/**/*_test.rb'
+spec_glob: '<%= spec_glob %>'
 full_run_token: 'test/'
 
 full_run:
   paths:
-    # Generated configuration path
+<% if config_path_pattern -%>
+    - <%= JSON.generate(config_path_pattern) %>
+<% end -%>
     - .ruby-version
+    - .env
+    - .env.test
     - Gemfile
     - Gemfile.lock
     - config/**/*
@@ -34,6 +38,9 @@ static_mapping:
       - 'test/integration/%s_test.rb'
   - source:
       - 'app/(?:javascript|assets)/.+'
+<% if shakapacker_source -%>
+      - <%= JSON.generate("#{Regexp.escape(shakapacker_source)}/.+") %>
+<% end -%>
       - 'vendor/javascript/.+'
       - 'package\.json|package-lock\.json|yarn\.lock|pnpm-lock\.yaml|bun\.lockb?'
     test_glob: 'test/system/**/*_test.rb'

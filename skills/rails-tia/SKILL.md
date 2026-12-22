@@ -21,7 +21,7 @@ Keep stdout separate from stderr. Check the exit status before interpreting stdo
 | Stdout | When asked to run tests |
 | --- | --- |
 | Empty | Skip the runner and report that no tests were selected. |
-| A single configured `full_run_token` | Run the application's full suite. The RSpec preset emits `spec` and the Minitest preset emits `test/`. |
+| A single configured `full_run_token` | Run the application's full suite. The RSpec preset emits `spec` and the Minitest preset emits `test/`. For projects with `packs/*/spec`, the RSpec preset emits `__ALL_SPECS__`, so run `bundle exec rspec --pattern '**/*_spec.rb' spec packs`. |
 | Test paths | Pass each line as one argument to the runner, preserving spaces. Use `bundle exec rspec` or `bundle exec ruby bin/rails test` with those arguments. |
 
 When asked which tests are affected, report the selection and any full-run reason from stderr.
@@ -32,7 +32,7 @@ For initial setup, add `rails_tia` to the test bundle, run `bundle install`, and
 
 Collect from a full suite on the target branch, starting with an empty fragment directory. Load the collector before Rails and Bootsnap.
 
-- RSpec: `bundle exec ruby -rrails_tia/boot -S rspec --require rails_tia/formatter --format RailsTia::Formatter`. If the project uses SimpleCov, start it with ordinary line coverage before loading `rails_tia/boot`.
+- RSpec: `bundle exec ruby -rrails_tia/boot -S rspec --require rails_tia/formatter --format RailsTia::Formatter`. If the project uses SimpleCov, start it with ordinary line coverage before loading `rails_tia/boot`. With specs in packs, append `--pattern '**/*_spec.rb' spec packs`.
 - Minitest: `bundle exec ruby -rrails_tia/minitest bin/rails test test/`. Use one worker for thread-parallel suites. Disable SimpleCov during Minitest collection.
 
 After all workers succeed, gather the fragments from every node and process. Give each CI node a distinct `CI_NODE_INDEX`. For parallel collection, pass the nodes to `map merge --expect-nodes` and the processes per node to `--expect-processes` so a missing or duplicate fragment fails the merge.

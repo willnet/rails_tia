@@ -80,13 +80,15 @@ The default PR checkout needs `fetch-depth: 2` for the merge commit's parents. I
 
 The `labeled` and `unlabeled` events pick up full-run label changes. Add `edited` to rerun selection after a title token changes. Body and base branch edits also trigger that event.
 
+If your specs also live in packs, use the collection command and selection script from [Packs](usage.md#packs) in these steps.
+
 For Minitest, replace the RSpec collection step with the [Minitest command](usage.md#minitest) and run selected paths with `bundle exec ruby bin/rails test "${specs[@]}"`.
 
 Selection falls back to the full suite if no successful run matches the baseline or the map is missing, expired, or stale. Authentication errors, other API errors, and invalid maps fail the fetch step. For scheduled generation, set `map_event: schedule`. The exact-baseline requirement still applies.
 
 ## Collect a map across a matrix
 
-Under `jobs`, replace `map` with the two jobs below. Each worker runs one RSpec process on its share of `spec/**/*_spec.rb`. Adapt the splitter if your suite uses another pattern. Give every shard a distinct `CI_NODE_INDEX` and artifact name so the merge job receives every fragment and can check that none is missing. See the [artifact transfer example](https://github.com/actions/download-artifact/blob/v4/README.md#download-multiple-filtered-artifacts-to-the-same-directory).
+Under `jobs`, replace `map` with the two jobs below. Each worker runs one RSpec process on its share of `spec/**/*_spec.rb`. Adapt the splitter if your suite uses another pattern. For packs, add `packs/*/spec/**/*_spec.rb` to `files` and pass `--pattern '**/*_spec.rb'` to RSpec. Give every shard a distinct `CI_NODE_INDEX` and artifact name so the merge job receives every fragment and can check that none is missing. See the [artifact transfer example](https://github.com/actions/download-artifact/blob/v4/README.md#download-multiple-filtered-artifacts-to-the-same-directory).
 
 ```yaml
 map-shard:
