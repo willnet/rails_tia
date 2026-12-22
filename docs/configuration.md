@@ -4,7 +4,7 @@ Generate `.rails_tia.yml` with `bundle exec rails-tia init` in the application r
 
 For a custom configuration file, pass `--config PATH` to CLI commands and set `RAILS_TIA_CONFIG` to the same file during collection. Paths in the YAML are relative to the project root, even for a nested configuration file. The CLI uses the working directory as the root unless you pass `--root PATH`.
 
-The tables give defaults for omitted keys, including when no file exists. Both generated presets supply `full_run.paths` and `static_mapping` rules and add the configuration file itself to the full-run paths if it is inside the project. The Minitest preset also sets `spec_glob` and `full_run_token`. See the [RSpec preset](../lib/rails_tia/templates/rspec.yml) and [Minitest preset](../lib/rails_tia/templates/minitest.yml).
+The tables give defaults for omitted keys, including when no file exists. Both generated presets supply `full_run.paths` and `static_mapping` rules and add the configuration file itself to the full-run paths if it is inside the project. The Minitest preset also sets `spec_glob` and `full_run_token`. See [Generated presets](#generated-presets) for the parts that depend on your project.
 
 The tables use dots for nested keys. In YAML, write `map.max_age_days` like this.
 
@@ -13,12 +13,20 @@ map:
   max_age_days: 7
 ```
 
+## Generated presets
+
+`init` starts from the [RSpec preset](../lib/rails_tia/templates/rspec.yml.erb) or [Minitest preset](../lib/rails_tia/templates/minitest.yml.erb) and adapts it to the project. It writes ordinary settings that you can edit, and it never changes an existing file.
+
+- **Packs.** If any `packs/*/spec` directory exists, the RSpec preset sets `spec_glob` to `{spec,packs/*/spec}/**/*_spec.rb` and `rails.app_dirs` to `packs/*/app` and `packs/*/lib`. It repeats the full-run paths and naming rules for each pack. It also sets `full_run_token` to `__ALL_SPECS__`, which your selection script must [replace with the spec directories](usage.md#packs). `init` lists specs under `packs/` that `spec_glob` does not match. The Minitest preset has no pack settings.
+- **Shakapacker.** Both presets map the `source_path` that `config/shakapacker.yml` sets for the `test` environment to the browser suites, unless it is inside `app/javascript/` or `app/assets/`. If `init` cannot read `source_path` from the YAML or the path is outside the project, it asks you to add the directory to `static_mapping` yourself.
+- **dotenv.** Both presets run the full suite when `.env` or `.env.test` changes.
+
 ## Test discovery and output
 
 | Key | Default | Purpose |
 | --- | --- | --- |
-| `spec_glob` | `spec/**/*_spec.rb` | Project-relative glob for discovering test files and selecting changed tests directly. A leading `./` is ignored so paths match the coverage map and Git diff. The Minitest preset uses `test/**/*_test.rb`. |
-| `full_run_token` | `spec` | Single line printed by `select` for a full run. Use a value your runner accepts as one argument, or handle it in your selection script. The Minitest preset uses `test/`. |
+| `spec_glob` | `spec/**/*_spec.rb` | Project-relative glob for discovering test files and selecting changed tests directly. A leading `./` is ignored so paths match the coverage map and Git diff. The Minitest preset uses `test/**/*_test.rb`, and the RSpec preset adds `packs/*/spec` when a project has it. |
+| `full_run_token` | `spec` | Single line printed by `select` for a full run. Use a value your runner accepts as one argument, or handle it in your selection script. The Minitest preset uses `test/`, and the RSpec preset for packs uses `__ALL_SPECS__`. |
 | `metrics_path` | `tmp/rails_tia/metrics.json` | Destination for JSON selection metrics. Override for one run with `select --metrics PATH`. |
 
 ## Dependency map

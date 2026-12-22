@@ -72,10 +72,12 @@ module RailsTia
         parser.on('--runner RUNNER', %w[rspec minitest], 'Test runner (rspec or minitest)') { |value| runner = value }
       end
       path = config_path
-      template = File.read(File.join(__dir__, 'templates', "#{runner || default_runner}.yml"))
-      contents = template.sub("    # Generated configuration path\n") { config_path_rule(path) }
+      require 'rails_tia/preset'
+      preset = Preset.new(root: root, runner: runner || default_runner, config_path: path)
+      contents = preset.render
       File.open(path, 'wx') { |file| file.write(contents) }
       puts "Created #{path}"
+      preset.notices.each { |notice| warn "[rails_tia] #{notice}" }
       0
     rescue Errno::EEXIST
       warn "[rails_tia] #{path} already exists"
@@ -107,16 +109,6 @@ module RailsTia
       return 'rspec' if File.directory?(File.join(root, 'spec'))
 
       File.directory?(File.join(root, 'test')) ? 'minitest' : 'rspec'
-    end
-
-    def config_path_rule(path)
-      root_prefix = File.join(File.realpath(File.expand_path(root)), '')
-      absolute = File.join(File.realpath(File.dirname(path)), File.basename(path))
-      return '' unless absolute.start_with?(root_prefix)
-
-      relative = absolute.delete_prefix(root_prefix)
-      pattern = relative.gsub(/[\\*?\[\]{}]/) { |char| "\\#{char}" }
-      "    - #{JSON.generate(pattern)}\n"
     end
 
     def select

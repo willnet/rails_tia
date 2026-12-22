@@ -11,7 +11,10 @@ RSpec.describe 'init' do
       config = RailsTia::Configuration.load(root: root)
       expect(config.all_specs).to match_array(specs)
       expect(config.full_run_path?('.rails_tia.yml')).to be(true)
-      %w[Gemfile.lock config/initializers/auth.rb db/schema.rb app/views/shared/_menu.html.erb spec/support/login.rb].each do |path|
+      expect(config.full_run_token).to eq('spec')
+      expect(config.app_dirs).to eq(%w[app lib])
+      %w[Gemfile.lock .env .env.test config/initializers/auth.rb db/schema.rb app/views/shared/_menu.html.erb
+         spec/support/login.rb].each do |path|
         expect(config.full_run_path?(path)).to be(true)
       end
       expect(config.full_run_path?('app/models/admin/user.rb')).to be(false)
@@ -34,7 +37,7 @@ RSpec.describe 'init' do
       config = RailsTia::Configuration.load(root: root)
       expect(config.all_specs).to match_array(tests)
       expect(config.full_run_token).to eq('test/')
-      %w[.rails_tia.yml test/test_helper.rb test/application_system_test_case.rb test/fixtures/users.yml
+      %w[.rails_tia.yml .env .env.test test/test_helper.rb test/application_system_test_case.rb test/fixtures/users.yml
          test/support/login.rb test/test_helpers/session_test_helper.rb].each { |path| expect(config.full_run_path?(path)).to be(true) }
       mapping = RailsTia::StaticMapping.new(config.static_mapping_rules, root: root)
       expect(mapping.specs_for('app/models/admin/user.rb')).to eq([model])
@@ -94,6 +97,119 @@ RSpec.describe 'init' do
 
       browser_specs.each { |spec| File.delete(File.join(root, spec)) }
       expect(predictor.call(context).specs).to be_empty
+    end
+  end
+
+  it 'covers the specs, code, and conventions of packs when packs have spec directories' do
+    root_specs = %w[spec/models/user_spec.rb spec/requests/users_spec.rb spec/system/login_spec.rb]
+    model = 'packs/billing/spec/models/invoice_spec.rb'
+    request = 'packs/billing/spec/requests/admin/invoices_spec.rb'
+    lib = 'packs/billing/spec/lib/tax/rate_spec.rb'
+    view = 'packs/billing/spec/views/invoices/show.html.erb_spec.rb'
+    browser = 'packs/users/spec/features/sign_up_spec.rb'
+    pack_specs = [model, request, lib, view, browser]
+    with_project(root_specs + pack_specs + %w[packs/billing/app/models/invoice.rb packs/billing/lib/tax/rate.rb]) do |root|
+      expect { expect(RailsTia::Cli.start(['init', '--root', root])).to eq(0) }
+        .to output(/Created/).to_stdout.and output(/__ALL_SPECS__.* spec packs/).to_stderr
+
+      config = RailsTia::Configuration.load(root: root)
+      expect(config.all_specs).to match_array(root_specs + pack_specs)
+      expect(config.full_run_token).to eq('__ALL_SPECS__')
+      expect(config.app_dirs).to eq(%w[app lib packs/billing/app packs/billing/lib])
+
+      %w[spec/factories/user.rb packs/billing/spec/factories.rb packs/billing/spec/factories/invoice.rb
+         packs/billing/spec/support/stripe.rb packs/billing/spec/fixtures/invoice.json packs/billing/spec/rails_helper.rb
+         packs/billing/config/routes.rb packs/billing/app/views/shared/_total.html.erb].each do |path|
+        expect(config.full_run_path?(path)).to be(true), path
+      end
+      expect(config.full_run_path?('packs/billing/app/models/invoice.rb')).to be(false)
+
+      mapping = RailsTia::StaticMapping.new(config.static_mapping_rules, root: root)
+      {
+        'app/models/user.rb' => ['spec/models/user_spec.rb'],
+        'packs/billing/app/models/invoice.rb' => [model],
+        'packs/billing/lib/tax/rate.rb' => [lib],
+        'packs/billing/app/controllers/admin/invoices_controller.rb' => [request],
+        'packs/billing/app/views/admin/invoices/index.html.erb' => [request],
+        'packs/billing/app/views/invoices/show.html.erb' => [view],
+        'packs/users/app/models/invoice.rb' => [],
+        'app/javascript/login.js' => ['spec/system/login_spec.rb', browser],
+        'packs/users/app/javascript/sign_up.js' => ['spec/system/login_spec.rb', browser],
+      }.each { |source, specs| expect(mapping.specs_for(source)).to match_array(specs), source }
+
+      config.all_specs.each { |path| expect(File.fnmatch?(config.spec_glob, path, RailsTia::Configuration::FNMATCH_FLAGS)).to be(true) }
+    end
+  end
+
+  it 'reports specs under packs that the generated spec_glob does not match' do
+    nested = 'packs/shop/cart/spec/models/item_spec.rb'
+    with_project(['spec/models/user_spec.rb', nested]) do |root|
+      expect { RailsTia::Cli.start(['init', '--root', root]) }
+        .to output(/Created/).to_stdout.and output(
+          a_string_including('do not match spec_glob spec/**/*_spec.rb', "1. Adjust spec_glob to include #{nested}",
+                             'a full run prints spec,', 'Set full_run_token to __ALL_SPECS__', 'collection command'),
+        ).to_stderr
+      expect(RailsTia::Configuration.load(root: root).full_run_token).to eq('spec')
+    end
+  end
+
+  it 'asks only for a wider spec_glob when the generated full run already covers the unmatched pack specs' do
+    nested = 'packs/shop/cart/spec/models/item_spec.rb'
+    with_project(['spec/models/user_spec.rb', 'packs/shop/spec/models/shop_spec.rb', nested]) do |root|
+      unmatched_only = a_string_including("1. Adjust spec_glob to include #{nested}")
+                       .and(satisfy('not ask for another full_run_token') { |text| !text.include?('Set full_run_token') })
+      expect { RailsTia::Cli.start(['init', '--root', root]) }
+        .to output(/Created/).to_stdout.and output(unmatched_only).to_stderr
+    end
+  end
+
+  it 'maps the Shakapacker source directory for tests to the browser suites' do
+    browser = 'spec/system/login_spec.rb'
+    settings = {
+      "default: &default\n  source_path: ./front-end/src/\ntest:\n  <<: *default\n" => 'front-end/src/login.ts',
+      "default:\n  source_path: app/javascript\ntest:\n  source_path: app/front (v2)\n" => 'app/front (v2)/login.ts',
+      "production:\n  source_path: client\n" => 'client/login.ts',
+    }
+    settings.each do |yaml, source|
+      %w[rspec minitest].each do |runner|
+        test = runner == 'rspec' ? browser : 'test/system/login_test.rb'
+        with_project([test, 'config/shakapacker.yml']) do |root|
+          File.write(File.join(root, 'config/shakapacker.yml'), yaml)
+          expect { expect(RailsTia::Cli.start(['init', '--runner', runner, '--root', root])).to eq(0) }
+            .to output(/Created/).to_stdout.and output('').to_stderr
+
+          config = RailsTia::Configuration.load(root: root)
+          mapping = RailsTia::StaticMapping.new(config.static_mapping_rules, root: root)
+          expect(mapping.specs_for(source)).to eq([test])
+          expect(mapping.specs_for('app/javascript/login.js')).to eq([test])
+          expect(mapping.specs_for('docs/login.ts')).to be_empty
+        end
+      end
+    end
+  end
+
+  it 'adds no frontend rule when the preset already covers the Shakapacker source directory' do
+    with_project(%w[plain/spec/a_spec.rb shakapacker/spec/a_spec.rb shakapacker/config/shakapacker.yml]) do |workspace|
+      File.write(File.join(workspace, 'shakapacker/config/shakapacker.yml'), "test:\n  source_path: app/javascript/src\n")
+      plain, shakapacker = %w[plain shakapacker].map do |name|
+        root = File.join(workspace, name)
+        expect { RailsTia::Cli.start(['init', '--root', root]) }.to output(/Created/).to_stdout.and output('').to_stderr
+        File.read(File.join(root, '.rails_tia.yml'))
+      end
+      expect(shakapacker).to eq(plain)
+    end
+  end
+
+  it 'still creates the configuration when the Shakapacker source directory needs manual setup' do
+    ["test:\n  source_path: <%= ENV['SOURCE'] %>\n", "<% if true %>\ntest:\n  source_path: client\n<% end %>\n",
+     "test:\n  source_path: ../client\n", "test:\n  source_path: /srv/client\n", "test:\n  source_path: .\n"].each do |yaml|
+      with_project(%w[spec/system/login_spec.rb config/shakapacker.yml]) do |root|
+        File.write(File.join(root, 'config/shakapacker.yml'), yaml)
+        expect { expect(RailsTia::Cli.start(['init', '--root', root])).to eq(0) }
+          .to output(/Created/).to_stdout.and output(%r{Cannot use source_path from config/shakapacker\.yml}).to_stderr
+        config = RailsTia::Configuration.load(root: root)
+        expect(RailsTia::StaticMapping.new(config.static_mapping_rules, root: root).specs_for('client/login.ts')).to be_empty
+      end
     end
   end
 

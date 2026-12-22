@@ -80,13 +80,15 @@ jobs:
 
 `labeled` と `unlabeled` のイベントで、全件実行用のラベルの変更を反映します。タイトルのトークンを変更した後に選択をやり直すには `edited` を追加してください。このイベントは本文やベースブランチの編集でも発生します。
 
+packs の中にもスペックがある場合は、これらのステップで[packs の節](usage.md#packs)にある収集のコマンドと選択のスクリプトを使ってください。
+
 Minitest では、RSpec での収集のステップを [Minitest のコマンド](usage.md#minitest)に置き換え、選択されたパスを `bundle exec ruby bin/rails test "${specs[@]}"` で実行します。
 
 基点に一致する成功した実行がない場合や、マップがない、期限切れ、stale な場合は、スイート全体を実行します。認証エラー、その他の API のエラー、不正なマップがあると、取得のステップは失敗します。スケジュールでマップを生成するには `map_event: schedule` を設定してください。その場合も、基点と完全に一致する必要があります。
 
 ## マトリックスでマップを収集する
 
-`jobs` の下で、`map` を次の 2 つのジョブに置き換えます。各ワーカーは、`spec/**/*_spec.rb` のうち担当分に対して RSpec のプロセスを 1 つ実行します。スイートで別のパターンを使っている場合は、分割の処理を合わせてください。マージのジョブがすべてのフラグメントを受け取り、欠けていないことを確認できるよう、シャードごとに `CI_NODE_INDEX` とアーティファクト名を変えてください。[アーティファクトの受け渡しの例](https://github.com/actions/download-artifact/blob/v4/README.md#download-multiple-filtered-artifacts-to-the-same-directory)を参照してください。
+`jobs` の下で、`map` を次の 2 つのジョブに置き換えます。各ワーカーは、`spec/**/*_spec.rb` のうち担当分に対して RSpec のプロセスを 1 つ実行します。スイートで別のパターンを使っている場合は、分割の処理を合わせてください。packs では、`files` に `packs/*/spec/**/*_spec.rb` を加え、RSpec に `--pattern '**/*_spec.rb'` を渡します。マージのジョブがすべてのフラグメントを受け取り、欠けていないことを確認できるよう、シャードごとに `CI_NODE_INDEX` とアーティファクト名を変えてください。[アーティファクトの受け渡しの例](https://github.com/actions/download-artifact/blob/v4/README.md#download-multiple-filtered-artifacts-to-the-same-directory)を参照してください。
 
 ```yaml
 map-shard:

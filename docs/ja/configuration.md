@@ -4,7 +4,7 @@
 
 独自の設定ファイルを使う場合は、CLI のコマンドに `--config PATH` を渡し、収集中は `RAILS_TIA_CONFIG` に同じファイルを設定してください。YAML の中のパスは、設定ファイルがサブディレクトリにあってもプロジェクトルートからの相対パスです。CLI は、`--root PATH` を渡さない限り作業ディレクトリをルートとして使います。
 
-表のデフォルト値は、キーを省略した場合の値で、設定ファイルがない場合も同じです。生成される 2 つのプリセットはどちらも `full_run.paths` と `static_mapping` のルールを含み、設定ファイル自体がプロジェクト内にあれば全件実行パスに追加します。Minitest のプリセットは `spec_glob` と `full_run_token` も設定します。[RSpec のプリセット](../../lib/rails_tia/templates/rspec.yml)と [Minitest のプリセット](../../lib/rails_tia/templates/minitest.yml)を参照してください。
+表のデフォルト値は、キーを省略した場合の値で、設定ファイルがない場合も同じです。生成される 2 つのプリセットはどちらも `full_run.paths` と `static_mapping` のルールを含み、設定ファイル自体がプロジェクト内にあれば全件実行パスに追加します。Minitest のプリセットは `spec_glob` と `full_run_token` も設定します。プロジェクトの構成によって変わる部分は[生成されるプリセット](#生成されるプリセット)を参照してください。
 
 表では、ネストしたキーをドットで表しています。YAML では、`map.max_age_days` を次のように書きます。
 
@@ -13,12 +13,20 @@ map:
   max_age_days: 7
 ```
 
+## 生成されるプリセット
+
+`init` は、[RSpec のプリセット](../../lib/rails_tia/templates/rspec.yml.erb)または [Minitest のプリセット](../../lib/rails_tia/templates/minitest.yml.erb)をプロジェクトに合わせて調整します。書き出すのは通常の設定なので、後から編集できます。既存のファイルは変更しません。
+
+- **packs。** `packs/*/spec` ディレクトリが 1 つでもあれば、RSpec のプリセットは `spec_glob` を `{spec,packs/*/spec}/**/*_spec.rb` に、`rails.app_dirs` を `packs/*/app` と `packs/*/lib` に設定します。全件実行パスと命名規則のルールも、pack ごとに同じものを加えます。また、`full_run_token` を `__ALL_SPECS__` に設定するため、選択のスクリプトで[スペックのディレクトリに置き換えてください](usage.md#packs)。`packs/` 配下に `spec_glob` に一致しないスペックがあれば、`init` が一覧を表示します。Minitest のプリセットには packs の設定はありません。
+- **Shakapacker。** どちらのプリセットも、`config/shakapacker.yml` が `test` 環境に設定している `source_path` を、ブラウザーテストのスイートに対応付けます。`app/javascript/` や `app/assets/` の中にある場合は何も加えません。`source_path` を YAML から読み取れない場合や、パスがプロジェクトの外を指す場合は、ディレクトリを `static_mapping` に追加するよう `init` が案内します。
+- **dotenv。** どちらのプリセットも、`.env` または `.env.test` が変わるとスイート全体を実行します。
+
 ## テストの検出と出力
 
 | キー | デフォルト | 用途 |
 | --- | --- | --- |
-| `spec_glob` | `spec/**/*_spec.rb` | テストファイルの検出と、変更されたテストの直接の選択に使う、プロジェクトルートからの相対 glob。カバレッジのマップや Git の差分とパスを合わせるため、先頭の `./` は無視されます。Minitest のプリセットでは `test/**/*_test.rb` を使います。 |
-| `full_run_token` | `spec` | 全件実行のときに `select` が出力する 1 行。ランナーが 1 つの引数として受け付ける値にするか、選択のスクリプトの中で扱ってください。Minitest のプリセットでは `test/` を使います。 |
+| `spec_glob` | `spec/**/*_spec.rb` | テストファイルの検出と、変更されたテストの直接の選択に使う、プロジェクトルートからの相対 glob。カバレッジのマップや Git の差分とパスを合わせるため、先頭の `./` は無視されます。Minitest のプリセットでは `test/**/*_test.rb` を使い、RSpec のプリセットは、プロジェクトに `packs/*/spec` があればそれも加えます。 |
+| `full_run_token` | `spec` | 全件実行のときに `select` が出力する 1 行。ランナーが 1 つの引数として受け付ける値にするか、選択のスクリプトの中で扱ってください。Minitest のプリセットでは `test/` を、packs 用の RSpec のプリセットでは `__ALL_SPECS__` を使います。 |
 | `metrics_path` | `tmp/rails_tia/metrics.json` | 選択メトリクスの JSON の出力先。1 回だけ変えるには `select --metrics PATH` を使います。 |
 
 ## 依存関係マップ

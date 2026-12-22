@@ -1,0 +1,97 @@
+<% if packs? -%>
+spec_glob: '<%= spec_glob %>'
+# A full run needs several RSpec arguments, so the script that runs the selection must handle this token.
+full_run_token: '<%= PACKS_FULL_RUN_TOKEN %>'
+
+rails:
+  app_dirs:
+    - packs/*/app
+    - packs/*/lib
+
+<% end -%>
+full_run:
+  paths:
+<% if config_path_pattern -%>
+    - <%= JSON.generate(config_path_pattern) %>
+<% end -%>
+    - .rspec
+    - .ruby-version
+    - .env
+    - .env.test
+    - Gemfile
+    - Gemfile.lock
+    - config/**/*
+    - db/**/*
+    # New shared templates have no recorded consumers or matching request spec.
+    - app/views/layouts/**/*
+    - app/views/shared/**/*
+    - spec/spec_helper.rb
+    - spec/rails_helper.rb
+    - spec/support/**/*
+    - spec/factories.rb
+    - spec/factories/**/*
+    - spec/fixtures/**/*
+<% if packs? -%>
+    - packs/*/config/**/*
+    - packs/*/app/views/layouts/**/*
+    - packs/*/app/views/shared/**/*
+    - packs/*/spec/spec_helper.rb
+    - packs/*/spec/rails_helper.rb
+    - packs/*/spec/support/**/*
+    - packs/*/spec/factories.rb
+    - packs/*/spec/factories/**/*
+    - packs/*/spec/fixtures/**/*
+<% end -%>
+    - .github/workflows/**/*
+    - .gitlab-ci.yml
+
+# Naming conventions also cover new files that have no recorded dependencies yet.
+static_mapping:
+  - source: 'app/(.+)\.rb'
+    test: 'spec/%s_spec.rb'
+  - source: 'lib/(.+)\.rb'
+    test: 'spec/lib/%s_spec.rb'
+  - source: 'app/controllers/(.+)_controller\.rb'
+    test:
+      - 'spec/requests/%s_spec.rb'
+      - 'spec/requests/%s_request_spec.rb'
+  - source: 'app/views/(.+)/[^/]+'
+    test:
+      - 'spec/requests/%s_spec.rb'
+      - 'spec/requests/%s_request_spec.rb'
+  - source: 'app/views/(.+)'
+    test: 'spec/views/%s_spec.rb'
+<% if packs? -%>
+  - source: 'packs/([^/]+)/app/(.+)\.rb'
+    test: 'packs/%s/spec/%s_spec.rb'
+  - source: 'packs/([^/]+)/lib/(.+)\.rb'
+    test: 'packs/%s/spec/lib/%s_spec.rb'
+  - source: 'packs/([^/]+)/app/controllers/(.+)_controller\.rb'
+    test:
+      - 'packs/%s/spec/requests/%s_spec.rb'
+      - 'packs/%s/spec/requests/%s_request_spec.rb'
+  - source: 'packs/([^/]+)/app/views/(.+)/[^/]+'
+    test:
+      - 'packs/%s/spec/requests/%s_spec.rb'
+      - 'packs/%s/spec/requests/%s_request_spec.rb'
+  - source: 'packs/([^/]+)/app/views/(.+)'
+    test: 'packs/%s/spec/views/%s_spec.rb'
+<% end -%>
+  # Browser-side dependencies are invisible to Ruby coverage.
+  - source:
+      - 'app/(?:javascript|assets)/.+'
+<% if shakapacker_source -%>
+      - <%= JSON.generate("#{Regexp.escape(shakapacker_source)}/.+") %>
+<% end -%>
+<% if packs? -%>
+      - 'packs/[^/]+/app/(?:javascript|assets)/.+'
+<% end -%>
+      - 'vendor/javascript/.+'
+      - 'package\.json|package-lock\.json|yarn\.lock|pnpm-lock\.yaml|bun\.lockb?'
+    test_glob:
+      - 'spec/system/**/*_spec.rb'
+      - 'spec/features/**/*_spec.rb'
+<% if packs? -%>
+      - 'packs/*/spec/system/**/*_spec.rb'
+      - 'packs/*/spec/features/**/*_spec.rb'
+<% end -%>
