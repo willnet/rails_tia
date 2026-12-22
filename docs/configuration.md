@@ -118,7 +118,7 @@ If the extension fails to load in auto mode on CRuby, map generation warns and m
 
 ### Constant reads
 
-At collection startup, Rubydex indexes Ruby files in application directories, tests matching `spec_glob`, helpers under `spec/support/` and `test/support/`, and the standard `spec_helper.rb`, `rails_helper.rb`, and `test_helper.rb` entry points. Only assignments in application directories supply definition paths. Add directories with `rails.app_dirs` and regenerate the map after changing directories or enabling tracking. The preset covers `config/initializers/` with its `config/**/*` full-run rule.
+At collection startup, Rubydex indexes Ruby files in application directories, tests matching `spec_glob`, helpers under `spec/support/` and `test/support/`, and the standard `spec_helper.rb`, `rails_helper.rb`, and `test_helper.rb` entry points. It also indexes the same helpers inside each `packs/*/` directory. Only assignments in application directories supply definition paths. Add directories with `rails.app_dirs` and regenerate the map after changing directories or enabling tracking. The preset covers `config/initializers/` with its `config/**/*` full-run rule.
 
 A change to a constant can select tests that executed a method reading it, even if Rails preloaded the definition. Reads outside methods use file-level coverage.
 

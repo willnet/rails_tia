@@ -26,6 +26,19 @@ RSpec.describe RailsTia::ConstantReads do
     end
   end
 
+  it 'finds reads in the support files and helpers of the root and of packs' do
+    helpers = %w[spec/support/limit.rb spec/rails_helper.rb spec/spec_helper.rb test/support/limit.rb test/test_helper.rb]
+    helpers += helpers.map { |path| "packs/billing/#{path}" }
+    with_project(['app/limits.rb', 'packs/billing/spec/other/limit.rb', *helpers]) do |root|
+      File.write(File.join(root, 'app/limits.rb'), 'module Limits; MAX = 1; end')
+      (helpers + ['packs/billing/spec/other/limit.rb']).each { |path| File.write(File.join(root, path), "def read\n  Limits::MAX\nend") }
+
+      index = described_class.new(RailsTia::Configuration.new({}, root: root))
+      helpers.each { |path| expect(index.sources(path, [nil, 1, nil], nil)).to eq(['app/limits.rb']), path }
+      expect(index.sources('packs/billing/spec/other/limit.rb', [nil, 1, nil], nil)).to be_empty
+    end
+  end
+
   it 'uses configured definition directories and distinguishes absolute and relative names in runnable tests' do
     Dir.mktmpdir do |root|
       sources = {
