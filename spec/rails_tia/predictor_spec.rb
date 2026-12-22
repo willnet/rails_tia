@@ -26,8 +26,8 @@ RSpec.describe RailsTia::Predictor do
     RailsTia::Context.new(merge_request: true, changed_files: changed_files, **attrs)
   end
 
-  def fresh_map
-    RailsTia::Map.new(generated_at: Time.now)
+  def fresh_map(specs: PROJECT_FILES)
+    specs.reduce(RailsTia::Map.new(generated_at: Time.now)) { |map, spec| map.add(spec, []) }
   end
 
   it 'selects specs by looking up changed sources in the coverage map' do
@@ -131,6 +131,52 @@ RSpec.describe RailsTia::Predictor do
 
       expect(result).not_to be_full_run
       expect(result.specs).to be_empty
+    end
+  end
+
+  describe 'specs missing from the map' do
+    def partial_map
+      fresh_map(specs: %w(spec/models/user_spec.rb spec/requests/api/v2/users_request_spec.rb))
+        .add('spec/models/user_spec.rb', %w(app/models/user.rb))
+    end
+
+    it 'selects them for every change and reports those that nothing else selects' do
+      with_project(PROJECT_FILES) do |root|
+        unrelated = build(root, partial_map).call(context(%w(README.md)))
+        related = build(root, partial_map).call(
+          context(%w(app/models/user.rb app/jobs/import_job.rb spec/models/v2/sell_case_spec.rb)),
+        )
+
+        missing = %w(spec/jobs/import_job_spec.rb spec/models/v2/sell_case_spec.rb spec/requests/sell_cases_request_spec.rb)
+        expect(unrelated).not_to be_full_run
+        expect(unrelated.specs).to eq missing
+        expect(unrelated.added_unmapped_specs).to eq missing
+        expect(unrelated.unmatched_files).to eq %w(README.md)
+        expect(related.specs).to eq (missing + %w(spec/models/user_spec.rb)).sort
+        expect(related.added_unmapped_specs).to eq %w(spec/requests/sell_cases_request_spec.rb)
+      end
+    end
+
+    it 'includes them in the prediction for a full run' do
+      with_project(PROJECT_FILES) do |root|
+        predictor = build(root, partial_map)
+        selective = predictor.call(context(%w(app/models/user.rb)))
+        forced = predictor.call(context(%w(app/models/user.rb), force_full_run: true))
+
+        expect(forced.prediction).to eq selective.specs
+        expect(forced.added_unmapped_specs).to eq selective.added_unmapped_specs
+      end
+    end
+
+    it 'leaves them to the other rules when select_unmapped_specs is false' do
+      with_project(PROJECT_FILES) do |root|
+        predictor = build(root, partial_map, 'select_unmapped_specs' => false)
+
+        result = predictor.call(context(%w(app/models/user.rb app/jobs/import_job.rb)))
+        expect(result.specs).to eq %w(spec/jobs/import_job_spec.rb spec/models/user_spec.rb)
+        expect(result.added_unmapped_specs).to be_empty
+        expect(predictor.call(context(%w(README.md))).specs).to be_empty
+      end
     end
   end
 
@@ -263,7 +309,7 @@ RSpec.describe RailsTia::Predictor do
         results = {
           'not_merge_request' => build(root, fresh_map.add('spec/models/user_spec.rb', changed))
             .call(context(changed, merge_request: false)),
-          'missing_map' => build(root, fresh_map).call(context(changed)),
+          'missing_map' => build(root, fresh_map(specs: [])).call(context(changed)),
           'stale_map' => build(root, stale).call(context(changed, force_full_run: true)),
         }
 
@@ -272,6 +318,7 @@ RSpec.describe RailsTia::Predictor do
           expect(result.prediction).to be_nil
           expect(result.matches).to be_nil
           expect(result.unmatched_files).to be_nil
+          expect(result.added_unmapped_specs).to be_nil
         end
       end
     end

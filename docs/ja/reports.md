@@ -14,6 +14,7 @@
 | `selected_spec_count` | 実行されるテストファイルの数。全件実行では、検出されたすべてのテストファイルを数えます。 |
 | `total_spec_count` | `spec_glob` に一致するテストファイルの数。 |
 | `unmapped_spec_count` | `spec_glob` に一致するテストファイルのうち、変更されたテストファイルを除いて、マップに含まれていないものの数。マップがない場合や空の場合は `null`。 |
+| `added_unmapped_spec_count` | マップにないという理由だけで予測に含めたテストファイルの数。予測がない場合は `null`。`select_unmapped_specs` が `false` の場合は `0`。 |
 | `spec_ratio` | `selected_spec_count` を `total_spec_count` で割った値。 |
 | `map_id` | 圧縮前のマップの JSON の SHA-256 ダイジェスト。[実行履歴](#実行履歴)では、マージ済みのマップをこの ID で保存します。 |
 | `map_commit_sha` | マップの生成に使ったコミット。生成時に CI の外だった場合は `null`。 |
@@ -41,7 +42,7 @@ bundle exec rails-tia audit --selection-report tmp/rails_tia/reports/select-*.js
 | `prediction_error` | 全件実行で予測の計算に失敗した理由。それ以外は `null`。全件実行はそのまま続きます。 |
 | `matches` | 変更ファイルごとに、予測のスペックのうちいくつがマップ、静的マッピング、ファイル自体から来たか。`prediction` がある場合に含まれます。 |
 | `unmatched_files` | 予測でテストが見つからなかった変更ファイル。テストファイル、`full_run.paths`、`unrelated_paths` は除きます。予測がない場合は `null`。 |
-| `unmapped_specs` | `spec_glob` に一致するテストファイルのうち、変更されたテストファイルを除いて、マップに含まれていないもの。予測では、静的マッピングかファイル自体の変更によってのみ選択されます。マップがない場合や空の場合は `null`。 |
+| `unmapped_specs` | `spec_glob` に一致するテストファイルのうち、変更されたテストファイルを除いて、マップに含まれていないもの。`select_unmapped_specs` が `false` でない限り、予測にはすべて含まれます。マップがない場合や空の場合は `null`。 |
 | `changed_files_source` | CI アダプターが変更ファイルを取得した場合は `ci`、`--changed-files-from` では `file`、`--base` では `base`。 |
 | `base_sha` | `--base` を解決した完全な SHA。それ以外は `null`。 |
 

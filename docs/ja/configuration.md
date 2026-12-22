@@ -28,6 +28,7 @@ map:
 | `spec_glob` | `spec/**/*_spec.rb` | テストファイルの検出と、変更されたテストの直接の選択に使う、プロジェクトルートからの相対 glob。カバレッジのマップや Git の差分とパスを合わせるため、先頭の `./` は無視されます。Minitest のプリセットでは `test/**/*_test.rb` を使い、RSpec のプリセットは、プロジェクトに `packs/*/spec` があればそれも加えます。 |
 | `full_run_token` | `spec` | 全件実行のときに `select` が出力する 1 行。ランナーが 1 つの引数として受け付ける値にするか、選択のスクリプトの中で扱ってください。Minitest のプリセットでは `test/` を、packs 用の RSpec のプリセットでは `__ALL_SPECS__` を使います。 |
 | `metrics_path` | `tmp/rails_tia/metrics.json` | 選択メトリクスの JSON の出力先。1 回だけ変えるには `select --metrics PATH` を使います。 |
+| `select_unmapped_specs` | `true` | `spec_glob` に一致するのにマップにないテストファイルを、変更内容にかかわらずすべて選択します。`false` にすると、静的マッピングかファイル自体の変更によってのみ選択します。[マップにないテストファイル](usage.md#マップにないテストファイル)を参照してください。 |
 
 ## 依存関係マップ
 

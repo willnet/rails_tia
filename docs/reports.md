@@ -14,6 +14,7 @@ If no map exists at `map.path`, all four `map_*` fields are `null`.
 | `selected_spec_count` | Number of test files that run. A full run counts every discovered test file. |
 | `total_spec_count` | Number of test files matching `spec_glob`. |
 | `unmapped_spec_count` | Number of test files matching `spec_glob` that the map does not list, apart from changed test files, or `null` when the map is missing or empty. |
+| `added_unmapped_spec_count` | Number of test files that the prediction includes only because the map does not list them, or `null` without a prediction. `0` when `select_unmapped_specs` is `false`. |
 | `spec_ratio` | `selected_spec_count` divided by `total_spec_count`. |
 | `map_id` | SHA-256 digest of the uncompressed map JSON. The [run history](#run-history) archives merged maps under this ID. |
 | `map_commit_sha` | Commit used to generate the map, or `null` outside CI at generation time. |
@@ -41,7 +42,7 @@ Selection reports include the [selection metrics](#selection-metrics) and the fo
 | `prediction_error` | Why computing the prediction failed during a full run, otherwise `null`. The full run proceeds. |
 | `matches` | Per changed file, how many of the prediction's specs came from the map, static mappings, or the file itself. Present when `prediction` is present. |
 | `unmatched_files` | Changed files for which the prediction found no test, excluding test files, `full_run.paths`, and `unrelated_paths`. `null` without a prediction. |
-| `unmapped_specs` | Test files matching `spec_glob` that the map does not list, apart from changed test files. The prediction selects them only through static mappings or their own changes. `null` when the map is missing or empty. |
+| `unmapped_specs` | Test files matching `spec_glob` that the map does not list, apart from changed test files. The prediction includes all of them unless `select_unmapped_specs` is `false`. `null` when the map is missing or empty. |
 | `changed_files_source` | `ci` when the CI adapter supplied the changed files, `file` for `--changed-files-from`, or `base` for `--base`. |
 | `base_sha` | The full SHA that `--base` resolved to, otherwise `null`. |
 

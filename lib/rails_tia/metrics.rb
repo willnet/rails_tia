@@ -25,6 +25,7 @@ module RailsTia
         'selected_spec_count' => @result.specs.size,
         'total_spec_count' => all_specs.size,
         'unmapped_spec_count' => unmapped_specs&.size,
+        'added_unmapped_spec_count' => @result.added_unmapped_specs&.size,
         'spec_ratio' => ratio(@result.specs.size, all_specs.size),
         'map_id' => @map_id,
         'map_commit_sha' => @map&.commit_sha,
@@ -57,7 +58,7 @@ module RailsTia
     end
 
     def summary(data = to_h, prediction: nil)
-      [selection_summary(data, prediction), unmatched_summary].compact.join("\n")
+      [selection_summary(data, prediction), unmapped_summary, unmatched_summary].compact.join("\n")
     end
 
     private
@@ -78,6 +79,13 @@ module RailsTia
           data['time_ratio'] ? format(' / Estimated runtime %.1f%%', data['time_ratio'] * 100) : '',
         )
       end
+    end
+
+    def unmapped_summary
+      specs = @result.added_unmapped_specs
+      return nil if @result.full_run? || specs.nil? || specs.empty?
+
+      "[rails_tia] Selected #{specs.size} #{specs.size == 1 ? 'spec' : 'specs'} missing from the map: #{Fallback.sample(specs)}"
     end
 
     def unmatched_summary

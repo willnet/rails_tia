@@ -4,6 +4,15 @@ RSpec.describe RailsTia::Configuration do
     expect { described_class.new(config) }.to raise_error(RailsTia::Error, /rails.constant_reads/)
   end
 
+  it 'accepts only booleans for select_unmapped_specs and enables it by default' do
+    expect(described_class.new({})).to be_select_unmapped_specs
+    expect(described_class.new({ 'select_unmapped_specs' => false })).not_to be_select_unmapped_specs
+    ['no', nil, 0].each do |value|
+      expect { described_class.new({ 'select_unmapped_specs' => value }) }
+        .to raise_error(RailsTia::Error, 'select_unmapped_specs must be true or false')
+    end
+  end
+
   it 'validates app_dirs when loading configuration even if allocation tracking is disabled' do
     ['components', ['/outside'], ['components/../other'], ["invalid\0path"]].each do |dirs|
       config = { 'rails' => { 'app_dirs' => dirs, 'object_allocations' => false } }

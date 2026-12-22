@@ -72,7 +72,7 @@ bundle exec rails-tia map merge --expect-nodes unit-0,unit-1,system-0 --expect-p
 
 The merge fails without writing a map if a fragment is missing, comes from an unexpected or repeated worker, records no worker, contains no test files, or comes from another commit or CI run. In CI, where `GITHUB_SHA` or `CI_COMMIT_SHA` and `GITHUB_RUN_ID` or `CI_PIPELINE_ID` are set, every fragment must match the merging job's commit and run, so merge in the same CI run as the workers. Outside CI, the fragments only need to match each other. A stale fragment from a failed test or hook still counts as present and makes the merged map stale. In a GitLab map job, the [GitLab checks](gitlab-ci.md#map-job) also run and reject it.
 
-After the first merge, run `bundle exec rails-tia doctor` to check your configuration, test discovery, map freshness, CI adapter, and static mappings. If a fresh map omits discovered test files, the map check still passes and reports the count and the first five paths.
+After the first merge, run `bundle exec rails-tia doctor` to check your configuration, test discovery, map freshness, CI adapter, and static mappings. If a fresh map omits discovered test files, the map check still passes and reports the count and the first five paths. Selection includes these files [every time](#test-files-missing-from-the-map), so check that `spec_glob` matches the tests that the map job runs.
 
 ## Select and run tests
 
@@ -168,6 +168,18 @@ bundle exec rails-tia select --changed-files-from changed-files.txt
 Use `--base REV` to compare a commit directly with the checkout (`git diff REV HEAD`). Any local revision works, including a tag or `HEAD~3`. If a full SHA is missing, rails_tia fetches it from `origin`, preserving shallow clones. This comparison needs no common ancestor. Choose either `--base` or `--changed-files-from` per invocation.
 
 For applications in a repository subdirectory, `--base` and the GitLab adapter restrict the diff to the project root (the working directory or `--root`) and return paths relative to it.
+
+### Test files missing from the map
+
+If the map does not list a test file that matches `spec_glob`, its dependencies are unknown. `select` therefore includes it whatever changed, names up to five such files on standard error, and records their number as `added_unmapped_spec_count`. A change that affects no other test, such as a README edit, then selects only these files.
+
+A few files can be missing for a good reason, such as a test added after the map was generated. If the same files are selected every time, find out why the map job does not record them.
+
+- If another job runs them, narrow `spec_glob` to the tests that this selection covers.
+- If the map job leaves them out by accident, add them to its command.
+- If tags or names filter out all of their examples, or the files contain none, running them costs little.
+
+A map collected from part of the suite, for example on your machine, selects everything else. To select files missing from the map only through static mappings or their own changes, set `select_unmapped_specs: false`. Failures in the omitted files then appear only in full runs.
 
 ## CI integration
 

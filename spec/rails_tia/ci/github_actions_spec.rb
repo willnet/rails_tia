@@ -182,7 +182,8 @@ RSpec.describe RailsTia::Ci::GithubActions do
   end
 
   it 'uses the PR label, title, and head commit message to force the full suite with a fresh map' do
-    RailsTia::Map.new(generated_at: Time.now, commit_sha: @base).add('spec/source_spec.rb', ['lib/source.rb']).dump(config.map_path)
+    RailsTia::Map.new(generated_at: Time.now, commit_sha: @base)
+      .add('spec/source_spec.rb', ['lib/source.rb']).add('spec/base_spec.rb', ['lib/base.rb']).dump(config.map_path)
     write_event(labels: ['run-all'])
     expect { expect(select).to eq(0) }.to output("spec\n").to_stdout
 

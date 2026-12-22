@@ -5,9 +5,9 @@ RSpec.describe RailsTia::Metrics do
     RailsTia::Configuration.new({ 'spec_glob' => 'spec/**/*_spec.rb' }, root: root)
   end
 
-  def result(specs:, full_run: false, reason: nil, sources: %w(app/x.rb), prediction: nil, unmatched_files: nil)
+  def result(specs:, full_run: false, reason: nil, sources: %w(app/x.rb), **attributes)
     RailsTia::Predictor::Result.new(full_run: full_run, reason: reason, specs: specs, sources: sources,
-                                    prediction: prediction, unmatched_files: unmatched_files)
+                                    **attributes)
   end
 
   it 'reports the fraction of spec files selected' do
@@ -93,6 +93,23 @@ RSpec.describe RailsTia::Metrics do
         expect(metrics.to_h).to include('unmatched_file_count' => files&.size)
         expect(metrics.summary.lines.size).to eq(1)
       end
+    end
+  end
+
+  it 'counts specs selected only because the map lacks them and names them for a selection' do
+    with_project(SPECS) do |root|
+      config = config_for(root)
+      added = SPECS.last(2)
+      selection = described_class.new(config: config, result: result(specs: SPECS.last(3), added_unmapped_specs: added))
+      full_run = described_class.new(config: config, result: result(specs: SPECS, full_run: true, added_unmapped_specs: added))
+      unavailable = described_class.new(config: config, result: result(specs: SPECS, full_run: true))
+
+      expect(selection.to_h).to include('added_unmapped_spec_count' => 2)
+      expect(selection.summary.lines.last)
+        .to eq('[rails_tia] Selected 2 specs missing from the map: spec/c_spec.rb, spec/d_spec.rb')
+      expect(full_run.to_h).to include('added_unmapped_spec_count' => 2)
+      expect(full_run.summary).not_to include('missing from the map')
+      expect(unavailable.to_h).to include('added_unmapped_spec_count' => nil)
     end
   end
 

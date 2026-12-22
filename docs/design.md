@@ -118,7 +118,7 @@ A missing, replaced, or autoload-pending constant can become resolvable after a 
 
 ## Spec selection and full-run fallback
 
-The predictor takes the union of the map's reverse lookup, static mappings, and changed spec files themselves. It filters out spec paths that disappeared after a deletion or rename so RSpec receives existing paths.
+The predictor takes the union of the map's reverse lookup, static mappings, changed spec files themselves, and discovered specs that the map does not list. It filters out spec paths that disappeared after a deletion or rename so RSpec receives existing paths.
 
 A missing or stale map, a pipeline outside a merge request, a large change, or an explicit full-run request triggers the full suite. The consuming project configures full-run paths for changes such as gem dependencies, CI definitions, migrations, and external data. Static mappings can cover templates and new files.
 
@@ -190,7 +190,7 @@ GitLab and GitHub Actions can redirect artifact downloads to signed URLs. The HT
 
 ## Ongoing validation
 
-A test file missing from the map can be selected by a static rule or its own change. It might be new, empty, filtered by tag or name, or assigned to a job without map collection. `select` records these files as `unmapped_specs`, and `doctor` counts them. The selection report excludes changed tests because they select themselves. Reporting at merge time would flag every other node's tests in a parallel GitLab job.
+A test file missing from the map might be new, empty, filtered by tag or name, or assigned to a job without map collection. Its dependencies are unknown, so leaving it out of a selection could hide a failure without any sign. The predictor includes it in every selection and prediction, and `added_unmapped_spec_count` records the cost. Projects that relied on the earlier behavior can set `select_unmapped_specs: false`. This covers only files that the map does not name. A file whose dependencies were partly collected looks complete, which is why `map merge` checks for missing fragments. A missing or empty map still triggers a full run. `select` records files missing from the map as `unmapped_specs`, and `doctor` counts them. The selection report excludes changed tests because they select themselves. Reporting at merge time would flag every other node's tests in a parallel GitLab job.
 
 Selective runs cannot reveal failures in specs they omit. Use `audit` to compare predictions with JUnit results from full-suite runs on an ongoing basis. Auditing a full run against its recorded prediction turns each rule-triggered or forced full run into such a comparison without an extra pipeline. Before enabling selective execution, offline checks using historical lists of changed files can help estimate savings and evaluate missed failures.
 
