@@ -117,6 +117,37 @@ RSpec.describe RailsTia::Fallback do
     end
   end
 
+  describe 'changes between the map and the base' do
+    it 'applies the full-run paths to them and names them apart from the changes of the merge request' do
+      inherited = context(changed_files_since_map: %w(Gemfile.lock))
+      both = context(changed_files: %w(config/routes.rb), changed_files_since_map: %w(Gemfile.lock))
+
+      expect(fallback.decision(inherited))
+        .to eq(['path', 'Full-run path changed between the map commit and the base commit: Gemfile.lock'])
+      expect(fallback.decision(both)).to eq(['path', 'Full-run path changed: config/routes.rb'])
+    end
+
+    it 'counts them toward the changed file limit' do
+      own = (1..4).map { |i| "app/#{i}.rb" }
+
+      expect(fallback.decision(context(changed_files: own, changed_files_since_map: %w(app/5.rb)))).to be_nil
+      expect(fallback.decision(context(changed_files: own, changed_files_since_map: %w(app/5.rb app/6.rb)))).to eq(
+        ['changed_file_limit', 'Too many changed files (6 > 5, including 2 between the map commit and the base commit)'],
+      )
+    end
+
+    it 'finds no rule of its own for a merge request that runs every spec only because of them' do
+      inherited = context(changed_files_since_map: %w(Gemfile.lock))
+
+      expect(fallback.own_reason_code(inherited)).to be_nil
+      expect(fallback.own_reason_code(context(changed_files: %w(db/schema.rb), changed_files_since_map: %w(Gemfile.lock))))
+        .to eq('path')
+      expect(fallback.own_reason_code(context(changed_files_since_map: %w(Gemfile.lock), force_full_run: true))).to be_nil
+      expect(fallback.own_reason_code(context(changed_files: %w(db/schema.rb), force_full_run: true))).to eq('path')
+      expect(inherited.changed_files_since_map).to eq(%w(Gemfile.lock))
+    end
+  end
+
   describe 'forcing a full run' do
     it 'returns the forced reason when no other rule matches' do
       expect(fallback.decision(context(force_full_run: true))).to match(['forced', /RAILS_TIA_FORCE_FULL_RUN/])

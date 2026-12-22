@@ -255,6 +255,55 @@ RSpec.describe RailsTia::Predictor do
     end
   end
 
+  describe 'changes between the map and the base' do
+    it 'selects their specs and reports only the merge request files as unmatched' do
+      with_project(PROJECT_FILES) do |root|
+        map = fresh_map.add('spec/models/user_spec.rb', %w(app/models/user.rb))
+          .add('spec/jobs/import_job_spec.rb', %w(app/jobs/import_job.rb))
+        changes = context(%w(app/jobs/import_job.rb lib/own.rb), changed_files_since_map: %w(app/models/user.rb lib/base.rb))
+
+        result = build(root, map).call(changes, trace: true)
+
+        expect(result).not_to be_full_run
+        expect(result.specs).to eq %w(spec/jobs/import_job_spec.rb spec/models/user_spec.rb)
+        expect(result.sources).to eq %w(app/jobs/import_job.rb lib/own.rb)
+        expect(result.sources_since_map).to eq %w(app/models/user.rb lib/base.rb)
+        expect(result.unmatched_files).to eq %w(lib/own.rb)
+        expect(result.matches.keys).to match_array(result.sources + result.sources_since_map)
+      end
+    end
+
+    it 'keeps the prediction for a full run that only they trigger' do
+      with_project(PROJECT_FILES) do |root|
+        map = fresh_map.add('spec/models/user_spec.rb', %w(app/models/user.rb))
+        predictor = build(root, map)
+
+        inherited = predictor.call(context(%w(app/models/user.rb), changed_files_since_map: %w(Gemfile.lock)))
+        own = predictor.call(context(%w(Gemfile.lock)))
+
+        expect(inherited).to be_full_run
+        expect(inherited).to have_attributes(reason_code: 'path', own_reason_code: nil,
+                                             prediction: %w(spec/models/user_spec.rb))
+        expect(own).to have_attributes(reason_code: 'path', own_reason_code: 'path')
+      end
+    end
+
+    it 'records no prediction for a full run whose comparison with the map failed' do
+      with_project(PROJECT_FILES) do |root|
+        map = fresh_map.add('spec/models/user_spec.rb', %w(app/models/user.rb))
+        failed = context(%w(app/models/user.rb), force_full_run: true, map_comparison_error: 'fetch failed')
+
+        result = nil
+        expect { result = build(root, map).call(failed, trace: true) }
+          .to output("[rails_tia] Cannot compute the prediction for a full run: fetch failed\n").to_stderr
+
+        expect(result).to be_full_run
+        expect(result).to have_attributes(prediction: nil, matches: nil, unmatched_files: nil,
+                                          prediction_error: 'fetch failed')
+      end
+    end
+  end
+
   describe 'when a full run is required' do
     it 'returns the reason and the list of all specs' do
       with_project(PROJECT_FILES) do |root|

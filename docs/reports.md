@@ -9,7 +9,9 @@ If no map exists at `map.path`, all four `map_*` fields are `null`.
 | `full_run` | Whether `select` printed `full_run_token`. |
 | `reason` | Why the full suite runs, or `null` for a selection. |
 | `reason_code` | `not_merge_request`, `missing_map`, `stale_map`, `label`, `title`, `commit_message`, `changed_file_limit`, `path`, or `forced` for a full run, otherwise `null`. |
-| `changed_file_count` | Number of changed files used for selection. |
+| `own_reason_code` | The `reason_code` that the merge or pull request's own changes would give, ignoring `RAILS_TIA_FORCE_FULL_RUN`. `null` if no rule matches them on their own. If `reason_code` is `path` or `changed_file_limit` and this is `null`, the rule would not have matched without the changes between the map commit and the base commit. |
+| `changed_file_count` | Number of changed files, without those in `changed_file_since_map_count`. |
+| `changed_file_since_map_count` | Number of other files that differ between the map commit and the base commit. Selection and full-run rules cover them too. `null` when the commits were not compared. Only the GitHub Actions adapter compares them, and only for a usable map that records its commit. Also `null` if the comparison failed during a full run. |
 | `unmatched_file_count` | Number of changed files for which the prediction found no test, or `null` without a prediction. See [changed files without tests](configuration.md#changed-files-without-tests). |
 | `selected_spec_count` | Number of test files that run. A full run counts every discovered test file. |
 | `total_spec_count` | Number of test files matching `spec_glob`. |
@@ -37,14 +39,16 @@ Selection reports include the [selection metrics](#selection-metrics) and the fo
 | Field | Meaning |
 | --- | --- |
 | `selected_specs` | Test files that run. A full run lists every discovered test file. |
+| `changed_files` | The files counted by `changed_file_count`. |
+| `changed_files_since_map` | The files counted by `changed_file_since_map_count`, or `null`. |
 | `forced` | Whether `RAILS_TIA_FORCE_FULL_RUN` forced a full run (`1` or `true`). `reason_code` reports another rule when one also applies. |
 | `prediction` | The map's selection ignoring full-run rules: `specs`, `spec_count`, `spec_ratio`, and `time_ratio` with `--junit-dir`. It matches `selected_specs` for a selection and is `null` when the map is missing or stale, outside merge requests, or when computing it failed. |
-| `prediction_error` | Why computing the prediction failed during a full run, otherwise `null`. The full run proceeds. |
-| `matches` | Per changed file, how many of the prediction's specs came from the map, static mappings, or the file itself. Present when `prediction` is present. |
-| `unmatched_files` | Changed files for which the prediction found no test, excluding test files, `full_run.paths`, and `unrelated_paths`. `null` without a prediction. |
+| `prediction_error` | Why computing the prediction, or comparing the map commit with the base commit for it, failed during a full run, otherwise `null`. The full run proceeds. |
+| `matches` | Per changed file, including `changed_files_since_map`, how many of the prediction's specs came from the map, static mappings, or the file itself. Present when `prediction` is present. |
+| `unmatched_files` | Files in `changed_files` for which the prediction found no test, excluding test files, `full_run.paths`, and `unrelated_paths`. `null` without a prediction. |
 | `unmapped_specs` | Test files matching `spec_glob` that the map does not list, apart from changed test files. The prediction includes all of them unless `select_unmapped_specs` is `false`. `null` when the map is missing or empty. |
 | `changed_files_source` | `ci` when the CI adapter supplied the changed files, `file` for `--changed-files-from`, or `base` for `--base`. |
-| `base_sha` | The full SHA that `--base` resolved to, otherwise `null`. |
+| `base_sha` | The commit that `changed_files` starts from: the full SHA that `--base` resolved to, or the pull request's baseline with the GitHub Actions adapter. Otherwise `null`. |
 
 The default, `--against selection`, checks failures against `selected_specs`, which includes every test file on a full run. Use `--against prediction` to audit `prediction.specs`. This comparison requires a recorded prediction.
 
