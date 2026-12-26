@@ -36,14 +36,14 @@ bundle exec rails-tia init
 RSpec で SimpleCov も使う場合は、rails_tia より先に SimpleCov を開始してください。[RSpec でのカバレッジの設定](docs/ja/usage.md#rspec)を参照してください。
 
 ```sh
-bundle exec ruby -rrails_tia/boot -S rspec \
+bundle exec ruby -rbundler/setup -rrails_tia/boot -S rspec \
   --require rails_tia/formatter --format RailsTia::Formatter
 ```
 
 Minitest では、収集中は SimpleCov を無効にしてください。スレッドで並列実行するスイートでは、このコマンドに `PARALLEL_WORKERS=1` を設定します。[Minitest のガイド](docs/ja/usage.md#minitest)を参照してください。
 
 ```sh
-bundle exec ruby -rrails_tia/minitest bin/rails test test/
+bundle exec ruby -rbundler/setup -rrails_tia/minitest bin/rails test test/
 ```
 
 スイートが成功したら、フラグメントをまとめて、テストの選択で読み込むマップを作ります。

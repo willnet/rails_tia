@@ -29,16 +29,16 @@ bundle exec rails-tia init
 
 ## マップを生成する
 
-フラグメントのディレクトリ（デフォルトは `tmp/rails_tia/fragments`）を空にしてから、プロジェクトルートでスイート全体を実行します。カバレッジを開始し、Bootsnap のコンパイルキャッシュを無効にするため、コレクターは Rails と `bootsnap/setup` より先に読み込んでください。`Bootsnap.setup` を直接呼び出している場合は、収集中は `compile_cache_iseq: false` と `compile_cache_yaml: false` を設定してください。
+フラグメントのディレクトリ（デフォルトは `tmp/rails_tia/fragments`）を空にしてから、プロジェクトルートでスイート全体を実行します。カバレッジを開始し、Bootsnap のコンパイルキャッシュを無効にするため、コレクターは Rails と `bootsnap/setup` より先に読み込んでください。`Bootsnap.setup` を直接呼び出している場合は、収集中は `compile_cache_iseq: false` と `compile_cache_yaml: false` を設定してください。Ruby がバンドル内の rails_tia を読み込めるように、`-rbundler/setup` を先に指定します。指定しないと、Ruby 4.1 では path や Git から取得した gem のコレクターが見つからなかったり、ロックされたものと違うバージョンの gem が有効になったりします。
 
 ### RSpec
 
 ```bash
-bundle exec ruby -rrails_tia/boot -S rspec \
+bundle exec ruby -rbundler/setup -rrails_tia/boot -S rspec \
   --require rails_tia/formatter --format RailsTia::Formatter
 ```
 
-同じ実行で SimpleCov のレポートも生成するには、`spec/coverage_setup.rb` に `require 'simplecov'` と `SimpleCov.start` を書き、`-rrails_tia/boot` の前に `-r./spec/coverage_setup` を渡します。`rails_helper.rb` で SimpleCov を開始している場合は、その設定を共通のファイルに移し、ヘルパーでは `require_relative 'coverage_setup'` を使ってください。通常の行カバレッジは有効のままにしてください。ブランチカバレッジは有効にしてもかまいません。one-shot の行カバレッジには対応していません。
+同じ実行で SimpleCov のレポートも生成するには、`spec/coverage_setup.rb` に `require 'simplecov'` と `SimpleCov.start` を書き、`-rbundler/setup` と `-rrails_tia/boot` の間に `-r./spec/coverage_setup` を渡します。`rails_helper.rb` で SimpleCov を開始している場合は、その設定を共通のファイルに移し、ヘルパーでは `require_relative 'coverage_setup'` を使ってください。通常の行カバレッジは有効のままにしてください。ブランチカバレッジは有効にしてもかまいません。one-shot の行カバレッジには対応していません。
 
 packs の中にもスペックがある場合は、[packs 用の収集のコマンド](#packs)を使ってください。
 
@@ -47,7 +47,7 @@ packs の中にもスペックがある場合は、[packs 用の収集のコマ�
 Minitest のプリセットでは、システムテストも含めるために `test/` を渡します。
 
 ```bash
-bundle exec ruby -rrails_tia/minitest bin/rails test test/
+bundle exec ruby -rbundler/setup -rrails_tia/minitest bin/rails test test/
 ```
 
 直列で実行するか、Rails のプロセスワーカーを使ってください。スレッドで並列実行するスイートでは `PARALLEL_WORKERS=1` を設定します。`ActiveSupport::Testing::Isolation` を使うテストがあると、収集は失敗します。
@@ -121,7 +121,7 @@ bundle exec rspec --pattern '**/*_spec.rb' "${specs[@]}"
 マップを生成するときも、同じディレクトリを渡します。
 
 ```bash
-bundle exec ruby -rrails_tia/boot -S rspec \
+bundle exec ruby -rbundler/setup -rrails_tia/boot -S rspec \
   --require rails_tia/formatter --format RailsTia::Formatter \
   --pattern '**/*_spec.rb' spec packs
 ```

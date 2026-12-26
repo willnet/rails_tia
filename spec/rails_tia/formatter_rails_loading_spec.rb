@@ -21,7 +21,7 @@ RSpec.describe 'Rails dependency tracking when specs load Rails' do
       RUBY
       lib = File.expand_path('../../lib', __dir__)
       env = { 'RAILS_TIA_CONFIG' => nil, 'RAILS_TIA_FRAGMENT_PATH' => nil }
-      command = [RbConfig.ruby, '-I', lib, '-rrails_tia/boot']
+      command = [RbConfig.ruby, '-I', lib, '-rbundler/setup', '-rrails_tia/boot']
       command += ['-rrails', '-ractive_record'] if preload
       output, status = Open3.capture2e(env, *command, '-S', 'rspec', '--require', 'rails_tia/formatter',
                                      '--format', 'RailsTia::Formatter', chdir: root)

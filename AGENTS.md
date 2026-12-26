@@ -14,7 +14,7 @@ The Pages workflow publishes the README, `docs/*.md`, and their Japanese transla
 
 ## Development and verification
 
-Use Ruby 3.3 or later. Install dependencies with `bundle install` and run the specs with `bundle exec rake spec`. CI tests Ruby 3.3, 3.4, and 4.0. See the Gemfile for the Rails, ActiveRecord, and SQLite dependencies used in tests.
+Use Ruby 3.3 or later. Install dependencies with `bundle install` and run the specs with `bundle exec rake spec`. CI tests Ruby 3.3, 3.4, 4.0, and 4.1. See the Gemfile for the Rails, ActiveRecord, and SQLite dependencies used in tests.
 
 CI also runs the Minitest integration specs on Ruby 4.0 with Rails 8.1 and Minitest 6.1. Run the same specs locally from the repository root.
 

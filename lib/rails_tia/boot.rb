@@ -1,6 +1,6 @@
 # Start Coverage before the test framework or application when generating a map.
 #
-#   bundle exec ruby -rrails_tia/boot -S rspec ...
+#   bundle exec ruby -rbundler/setup -rrails_tia/boot -S rspec ...
 #
 # For a combined RSpec run, start SimpleCov first so it can choose the coverage modes.
 # One-shot line coverage cannot identify later specs that execute the same line.

@@ -36,14 +36,14 @@ bundle exec rails-tia init
 For RSpec, start SimpleCov before rails_tia if you use both. See the [RSpec coverage setup](docs/usage.md#rspec).
 
 ```sh
-bundle exec ruby -rrails_tia/boot -S rspec \
+bundle exec ruby -rbundler/setup -rrails_tia/boot -S rspec \
   --require rails_tia/formatter --format RailsTia::Formatter
 ```
 
 For Minitest, disable SimpleCov during collection. If your suite uses thread-parallel execution, set `PARALLEL_WORKERS=1` for this command. See the [Minitest guide](docs/usage.md#minitest).
 
 ```sh
-bundle exec ruby -rrails_tia/minitest bin/rails test test/
+bundle exec ruby -rbundler/setup -rrails_tia/minitest bin/rails test test/
 ```
 
 After the suite passes, combine its fragments into the map that selection reads.

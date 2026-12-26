@@ -27,7 +27,7 @@ rspec-map:
   parallel: 4
   script:
     # 既存の分割方法で、このノードの担当分を実行する
-    - bundle exec ruby -rrails_tia/boot -S rspec --require rails_tia/formatter --format RailsTia::Formatter ...
+    - bundle exec ruby -rbundler/setup -rrails_tia/boot -S rspec --require rails_tia/formatter --format RailsTia::Formatter ...
     - bundle exec rails-tia map merge --output tmp/rails_tia/node-map.json.gz
   artifacts:
     paths:
