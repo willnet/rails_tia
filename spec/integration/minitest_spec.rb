@@ -18,7 +18,7 @@ RSpec.describe 'Minitest map collection' do
       'GITHUB_RUN_ID' => '1201', 'CI_PIPELINE_ID' => nil,
     }
     command = [RbConfig.ruby, *requires.map { |path| "-r#{path}" }]
-    command << '-rrails_tia/minitest' if collect
+    command.push('-rbundler/setup', '-rrails_tia/minitest') if collect
     command += ['bin/rails', 'test', *paths, '--seed', '19']
     app.capture(env, command)
   end

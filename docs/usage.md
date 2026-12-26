@@ -29,16 +29,16 @@ If your tests live outside the default directory, set `spec_glob` relative to th
 
 ## Generate a map
 
-Start with an empty fragment directory (default `tmp/rails_tia/fragments`) and run the full suite from the project root. Load the collector before Rails and `bootsnap/setup` to start coverage and disable Bootsnap's compile cache. If you call `Bootsnap.setup` directly, set `compile_cache_iseq: false` and `compile_cache_yaml: false` during collection.
+Start with an empty fragment directory (default `tmp/rails_tia/fragments`) and run the full suite from the project root. Load the collector before Rails and `bootsnap/setup` to start coverage and disable Bootsnap's compile cache. If you call `Bootsnap.setup` directly, set `compile_cache_iseq: false` and `compile_cache_yaml: false` during collection. `-rbundler/setup` comes first so that Ruby can load rails_tia from your bundle. Without it, Ruby 4.1 cannot find the collector when the gem comes from a path or Git source, or may activate gem versions other than the locked ones.
 
 ### RSpec
 
 ```bash
-bundle exec ruby -rrails_tia/boot -S rspec \
+bundle exec ruby -rbundler/setup -rrails_tia/boot -S rspec \
   --require rails_tia/formatter --format RailsTia::Formatter
 ```
 
-To generate a SimpleCov report in the same run, put `require 'simplecov'` and `SimpleCov.start` in `spec/coverage_setup.rb` and pass `-r./spec/coverage_setup` before `-rrails_tia/boot`. If `rails_helper.rb` starts SimpleCov, move that setup into the shared file and use `require_relative 'coverage_setup'` in the helper. Keep ordinary line coverage enabled, with optional branch coverage. One-shot line coverage is unsupported.
+To generate a SimpleCov report in the same run, put `require 'simplecov'` and `SimpleCov.start` in `spec/coverage_setup.rb` and pass `-r./spec/coverage_setup` between `-rbundler/setup` and `-rrails_tia/boot`. If `rails_helper.rb` starts SimpleCov, move that setup into the shared file and use `require_relative 'coverage_setup'` in the helper. Keep ordinary line coverage enabled, with optional branch coverage. One-shot line coverage is unsupported.
 
 If your specs also live in packs, use the [collection command for packs](#packs).
 
@@ -47,7 +47,7 @@ If your specs also live in packs, use the [collection command for packs](#packs)
 With the Minitest preset, pass `test/` to include system tests.
 
 ```bash
-bundle exec ruby -rrails_tia/minitest bin/rails test test/
+bundle exec ruby -rbundler/setup -rrails_tia/minitest bin/rails test test/
 ```
 
 Use serial execution or Rails process workers. For thread-parallel suites, set `PARALLEL_WORKERS=1`. Tests using `ActiveSupport::Testing::Isolation` cause collection to fail.
@@ -121,7 +121,7 @@ bundle exec rspec --pattern '**/*_spec.rb' "${specs[@]}"
 Pass the same directories when you generate the map.
 
 ```bash
-bundle exec ruby -rrails_tia/boot -S rspec \
+bundle exec ruby -rbundler/setup -rrails_tia/boot -S rspec \
   --require rails_tia/formatter --format RailsTia::Formatter \
   --pattern '**/*_spec.rb' spec packs
 ```

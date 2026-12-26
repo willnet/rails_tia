@@ -38,7 +38,7 @@ jobs:
           bundler-cache: true
       - name: Generate and merge the map
         run: |
-          bundle exec ruby -rrails_tia/boot -S rspec \
+          bundle exec ruby -rbundler/setup -rrails_tia/boot -S rspec \
             --require rails_tia/formatter --format RailsTia::Formatter
           bundle exec rails-tia map merge
       - uses: actions/upload-artifact@v4
@@ -115,7 +115,7 @@ map-shard:
           specs+=("${files[i]}")
         done
         (( ${#specs[@]} )) || { echo "No spec files for shard $CI_NODE_INDEX" >&2; exit 1; }
-        bundle exec ruby -rrails_tia/boot -S rspec \
+        bundle exec ruby -rbundler/setup -rrails_tia/boot -S rspec \
           --require rails_tia/formatter --format RailsTia::Formatter "${specs[@]}"
     - uses: actions/upload-artifact@v4
       with:
