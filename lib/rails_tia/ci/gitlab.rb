@@ -6,6 +6,7 @@ require 'rails_tia/http'
 require 'rails_tia/ci/base'
 require 'rails_tia/ci/commit_diff'
 require 'rails_tia/ci/git'
+require 'rails_tia/ci/map_comparison'
 
 module RailsTia
   module Ci
@@ -13,6 +14,8 @@ module RailsTia
     #
     # The job token cannot read merge request diffs, so changed files come from a two-commit git diff.
     class Gitlab < Base
+      include MapComparison
+
       class AuthenticationError < StandardError; end
       # A candidate pipeline whose map cannot be used. Fetching moves on to an older candidate.
       class UnusablePipeline < StandardError; end
@@ -50,14 +53,6 @@ module RailsTia
 
       def commit_message
         ENV['CI_COMMIT_MESSAGE']
-      end
-
-      def changed_files
-        return [] unless merge_request?
-
-        base = diff_base_sha
-        head = ENV['CI_COMMIT_SHA'].to_s.empty? ? 'HEAD' : commit_sha!('CI_COMMIT_SHA')
-        CommitDiff.new(@config.root).changed_files(base, head)
       end
 
       # Use the newest candidate pipeline whose map jobs all succeeded and whose maps validate.
@@ -110,7 +105,15 @@ module RailsTia
         { 'JOB-TOKEN' => token }
       end
 
-      def diff_base_sha
+      # The runner leaves origin usable for the whole job, so select fetches the map commit itself and map fetch
+      # does not have to give Git the job token.
+      def missing_map_commit_hint
+        'select fetches it from origin, so check out the repository in the job and make sure that it can reach origin'
+      end
+
+      def head_commit = ENV['CI_COMMIT_SHA'].to_s.empty? ? 'HEAD' : commit_sha!('CI_COMMIT_SHA')
+
+      def base_commit
         name = DIFF_BASE_VARIABLES.find { |variable| !ENV[variable].to_s.empty? }
         raise RailsTia::Error, "Merge request pipeline sets none of #{DIFF_BASE_VARIABLES.join(', ')}" if name.nil?
 

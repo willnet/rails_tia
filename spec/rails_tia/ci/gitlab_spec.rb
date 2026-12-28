@@ -206,6 +206,182 @@ RSpec.describe RailsTia::Ci::Gitlab do
       expect(Open3).not_to receive(:capture3)
       with_env('CI_PIPELINE_SOURCE' => 'push') { expect(adapter.changed_files).to eq [] }
     end
+
+    describe 'with a map from another commit than the base' do
+      # Untracked specs for the files that the repositories above contain.
+      let(:sources) { { 'spec/a_spec.rb' => 'app/a.rb', 'spec/x_spec.rb' => 'app/x.rb' } }
+
+      def map_at(sha, dir, config: '', time: Time.now)
+        File.write(File.join(dir, '.rails_tia.yml'), "ci:\n  adapter: gitlab\n#{config}")
+        map = RailsTia::Map.new(generated_at: time, commit_sha: sha)
+        sources.each do |spec, source|
+          FileUtils.mkdir_p(File.join(dir, 'spec'))
+          File.write(File.join(dir, spec), '')
+          map.add(spec, [source])
+        end
+        map.dump(RailsTia::Configuration.load(root: dir).map_path)
+      end
+
+      def merge_request_env(head, base)
+        { 'CI_PIPELINE_SOURCE' => 'merge_request_event', 'CI_COMMIT_SHA' => head, 'CI_MERGE_REQUEST_LABELS' => nil,
+          'CI_MERGE_REQUEST_TITLE' => nil, 'CI_COMMIT_MESSAGE' => nil, 'CI_MERGE_REQUEST_PIPELINE_BASE_SHA' => nil,
+          'CI_MERGE_REQUEST_TARGET_BRANCH_SHA' => nil, 'CI_MERGE_REQUEST_DIFF_BASE_SHA' => base }
+      end
+
+      # Return the selection, standard error, exit status, and the selection report if select wrote one.
+      def select_in(dir, env)
+        Dir.mktmpdir do |reports|
+          lines = status = nil
+          errors = capture_stderr do
+            lines = capture_stdout do
+              with_env(env.merge('RAILS_TIA_REPORT_DIR' => reports)) { status = RailsTia::Cli.start(['select', '--root', dir]) }
+            end
+          end
+          report = Dir.glob(File.join(reports, 'select-*.json')).first
+          [lines.split("\n"), errors, status, report && JSON.parse(File.read(report))]
+        end
+      end
+
+      def capture_stdout
+        original = $stdout
+        $stdout = StringIO.new
+        yield
+        $stdout.string
+      ensure
+        $stdout = original
+      end
+
+      def capture_stderr
+        original = $stderr
+        $stderr = StringIO.new
+        yield
+        $stderr.string
+      ensure
+        $stderr = original
+      end
+
+      it 'selects a spec that gained a dependency after an older map, fetching the map commit into a shallow clone' do
+        dir = checkout(@merged)
+        map_at(@base, dir)
+        expect { git(dir, 'cat-file', '-e', "#{@base}^{commit}") }.to raise_error(/failed/)
+        env = merge_request_env(@merged, @base).merge('CI_MERGE_REQUEST_TARGET_BRANCH_SHA' => @other)
+
+        specs, _, status, report = select_in(dir, env)
+
+        expect(status).to eq(0)
+        expect(specs).to eq(%w(spec/a_spec.rb spec/x_spec.rb))
+        expect(report).to include(
+          'full_run' => false, 'map_commit_sha' => @base, 'base_sha' => @other, 'changed_files_since_map' => ['app/x.rb'],
+          'changed_file_since_map_count' => 1, 'added_files_since_map' => [], 'own_reason_code' => nil,
+        )
+        expect(report.fetch('changed_files')).not_to include('app/x.rb')
+        expect(git(dir, 'rev-parse', '--is-shallow-repository')).to eq('true')
+      end
+
+      it 'records an empty comparison for a map of the base' do
+        dir = checkout(@source)
+        map_at(@base, dir)
+
+        specs, _, _, report = select_in(dir, merge_request_env(@source, @base))
+
+        expect(specs).to eq(%w(spec/a_spec.rb))
+        expect(report).to include('base_sha' => @base, 'changed_files_since_map' => [], 'added_files_since_map' => [])
+      end
+
+      it 'covers the difference to a map that is newer than the base or on a diverged history' do
+        dir = checkout(@source)
+        git(@origin, 'checkout', '-q', '-b', 'diverged', "#{@base}^{commit}")
+        diverged = commit(@origin, 'diverged', { 'app/x.rb' => "x3\n" })
+        [@other, diverged].each do |map_commit|
+          map_at(map_commit, dir)
+          expect(select_in(dir, merge_request_env(@source, @base)).first).to eq(%w(spec/a_spec.rb spec/x_spec.rb))
+        end
+      end
+
+      it 'covers earlier merge requests of a merge train, whose base is not on the target branch' do
+        git(@origin, 'checkout', '-q', '-b', 'train', @merged)
+        head = commit(@origin, 'next merge request', { 'app/x.rb' => "x4\n" })
+        dir = checkout(head)
+        map_at(@other, dir)
+
+        specs, _, _, report = select_in(dir, merge_request_env(head, @base).merge('CI_MERGE_REQUEST_TARGET_BRANCH_SHA' => @merged,
+                                                                                  'CI_MERGE_REQUEST_PIPELINE_BASE_SHA' => @merged))
+
+        # The earlier merge request in the train renamed a file, and a new path requires a full run.
+        expect(specs).to eq(['spec'])
+        expect(report).to include('reason_code' => 'added_since_map', 'base_sha' => @merged, 'changed_files' => ['app/x.rb'],
+                                  'added_files_since_map' => ['app/renamed.rb'])
+        expect(report.fetch('prediction').fetch('specs')).to eq(%w(spec/a_spec.rb spec/x_spec.rb))
+      end
+
+      it 'selects the specs of a file that the merge request changes back to its content in the map' do
+        git(@origin, 'checkout', '-q', '-b', 'revert', @other)
+        head = commit(@origin, 'revert', { 'app/x.rb' => "x\n" })
+        dir = checkout(head)
+        map_at(@base, dir)
+
+        expect(select_in(dir, merge_request_env(head, @other)).first).to eq(%w(spec/x_spec.rb))
+      end
+
+      it 'applies full-run rules to the changes since the map' do
+        dir = checkout(@merged)
+        env = merge_request_env(@merged, @other)
+        { "full_run:\n  paths: [app/x.rb]\n" => 'path', "full_run:\n  max_changed_files: 4\n" => 'changed_file_limit' }
+          .each do |config, reason_code|
+            map_at(@base, dir, config: config)
+            specs, _, _, report = select_in(dir, env)
+            expect(specs).to eq(['spec'])
+            expect(report).to include('reason_code' => reason_code, 'own_reason_code' => nil)
+          end
+      end
+
+      it 'fails without a selection when the map commit is unavailable, unless another rule requires a full run' do
+        dir = checkout(@merged)
+        git(dir, 'fetch', '-q', '--depth=1', 'origin', @other)
+        git(dir, 'remote', 'set-url', 'origin', File.join(@tmp, 'missing'))
+        map_at(@base, dir)
+        env = merge_request_env(@merged, @other)
+
+        specs, errors, status, report = select_in(dir, env)
+        expect([specs, status, report]).to eq([[], 1, nil])
+        expect(errors).to match(/Cannot compare map commit #{@base} with the base commit #{@other}.*reach origin/)
+
+        map_at(@base, dir, config: "full_run:\n  labels: [run-all]\n")
+        specs, _, status, report = select_in(dir, env.merge('CI_MERGE_REQUEST_LABELS' => 'run-all'))
+        expect([specs, status]).to eq([['spec'], 0])
+        expect(report).to include('reason_code' => 'label', 'changed_files_since_map' => nil, 'prediction' => nil,
+                                  'prediction_error' => a_string_including('Cannot compare map commit'))
+      end
+
+      it 'does not compare a stale map or a map used outside merge request pipelines' do
+        dir = checkout(@merged)
+        map_at('f' * 40, dir, time: Time.at(0))
+        expect(select_in(dir, merge_request_env(@merged, @other)).last)
+          .to include('reason_code' => 'stale_map', 'changed_files_since_map' => nil, 'prediction_error' => nil)
+
+        map_at('f' * 40, dir)
+        expect(select_in(dir, merge_request_env(@merged, @other).merge('CI_PIPELINE_SOURCE' => 'push')).last)
+          .to include('reason_code' => 'not_merge_request', 'base_sha' => nil, 'changed_files_since_map' => nil)
+      end
+
+      it 'keeps repository paths for files outside an application in a subdirectory' do
+        git(@origin, 'checkout', '-q', '-b', 'monorepo', @other)
+        map_commit = commit(@origin, 'monorepo', { 'backend/app/a.rb' => "a\n", '.gitlab-ci.yml' => "a: 1\n" })
+        base = commit(@origin, 'change CI', { '.gitlab-ci.yml' => "a: 2\n" })
+        head = commit(@origin, 'change both', { 'backend/app/a.rb' => "a2\n", 'app/x.rb' => "x5\n" })
+        dir = File.join(checkout(head), 'backend')
+        env = merge_request_env(head, base)
+
+        map_at(map_commit, dir)
+        specs, _, _, report = select_in(dir, env)
+        expect(specs).to eq(%w(spec/a_spec.rb spec/x_spec.rb))
+        expect(report).to include('changed_files' => contain_exactly('app/a.rb', 'app/x.rb'),
+                                  'changed_files_since_map' => ['.gitlab-ci.yml'])
+
+        map_at(map_commit, dir, config: "full_run:\n  paths: [.gitlab-ci.yml]\n")
+        expect(select_in(dir, env).last).to include('reason_code' => 'path', 'own_reason_code' => nil)
+      end
+    end
   end
 
   describe 'fetching map fragments' do
