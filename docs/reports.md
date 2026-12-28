@@ -22,7 +22,7 @@ If no map exists at `map.path`, all four `map_*` fields are `null`.
 | `map_id` | SHA-256 digest of the uncompressed map JSON. The [run history](#run-history) archives merged maps under this ID. |
 | `map_commit_sha` | Commit used to generate the map, or `null` outside CI at generation time. |
 | `map_generated_at` | Oldest fragment generation time, or `null` if unavailable. |
-| `map_run_id` | Generating CI run (`GITHUB_RUN_ID` or `CI_PIPELINE_ID`), or `null` unless all fragments identify the same run. |
+| `map_run_id` | Generating CI run (`GITHUB_RUN_ID`, `CI_PIPELINE_ID`, or `CIRCLE_PIPELINE_ID`), or `null` unless all fragments identify the same run. |
 | `estimated_seconds`, `total_estimated_seconds`, `time_ratio` | JUnit-based durations of the tests that run and of all tests, and their ratio. Present only with `--junit-dir`. |
 
 ## Run history
@@ -80,6 +80,6 @@ The period includes `--since` and excludes `--until`, using each CI run's latest
 | Merge request rates | Full runs by `reason_code`, forced runs, and prediction errors. Executed `spec_ratio` and `time_ratio` count a full run as 100%. Predicted ratios cover runs with a prediction. Percentiles use nearest rank. The executed mean approximates the overall share run when suite size is stable. |
 | Audits | Grouped by `against`. Each run counts the latest audit per change. Include selection reports to identify retries across selection IDs. Without them, `stats` uses `prediction_id`, or commit and comparison target if the ID is missing. Only valid audits with a `missed_specs` array contribute misses. |
 | Maps | Selections in the period identify the maps used. `stats` looks up each `map_id` across all merge reports, including older ones, to avoid counting partial or repeated merges. |
-| Generation time | The slowest worker per CI run after retries. Workers are identified by job, `CI_NODE_INDEX`, and `TEST_ENV_NUMBER`. Set a distinct `CI_NODE_INDEX` for each [GitHub Actions matrix entry](github-actions.md#collect-a-map-across-a-matrix). |
+| Generation time | The slowest worker per CI run after retries. Workers are identified by job, [node](usage.md#merge-the-fragments), and `TEST_ENV_NUMBER`. Set a distinct `CI_NODE_INDEX` for each [GitHub Actions matrix entry](github-actions.md#collect-a-map-across-a-matrix). |
 
 Keep reports for applications sharing a repository in separate directories. Their selections can share both a CI run ID and a change set and would count as one.

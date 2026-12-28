@@ -295,5 +295,16 @@ RSpec.describe RailsTia::Map do
         expect(worker.to_a).to eq expected
       end
     end
+
+    {
+      { 'CIRCLE_NODE_INDEX' => '0', 'CIRCLE_NODE_TOTAL' => '2' } => '0',
+      { 'CIRCLE_NODE_INDEX' => '1', 'CIRCLE_NODE_TOTAL' => '2', 'CI_NODE_INDEX' => '' } => '1',
+      { 'CIRCLE_NODE_INDEX' => '0', 'CIRCLE_NODE_TOTAL' => '1' } => nil,
+      { 'CIRCLE_NODE_INDEX' => '1', 'CIRCLE_NODE_TOTAL' => '2', 'CI_NODE_INDEX' => 'unit-1' } => 'unit-1',
+    }.each do |env, expected|
+      it "identifies the node of a CircleCI container with #{env} as #{expected.inspect}" do
+        expect(described_class.current(env).node).to eq expected
+      end
+    end
   end
 end

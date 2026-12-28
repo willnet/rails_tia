@@ -21,11 +21,21 @@ module RailsTia
     # Record the commit used to generate the map for freshness checks
     # and for investigating missed predictions.
     def commit_sha
-      ENV['CI_COMMIT_SHA'] || ENV['GITHUB_SHA']
+      ENV['CI_COMMIT_SHA'] || ENV['GITHUB_SHA'] || ENV['CIRCLE_SHA1']
     end
 
+    # On CircleCI, rerunning failed jobs starts another workflow in the same pipeline. The workflow ID would therefore
+    # tell apart the fragments that were collected before and after the rerun.
     def run_id
-      ENV['GITHUB_RUN_ID'] || ENV['CI_PIPELINE_ID']
+      ENV['GITHUB_RUN_ID'] || ENV['CI_PIPELINE_ID'] || ENV['CIRCLE_PIPELINE_ID']
+    end
+
+    # CircleCI also numbers the only container of a job without parallelism. Like GitLab, leave that one unnamed,
+    # because map merge expects a node only when --expect-nodes lists it.
+    def node_index(env = ENV)
+      node = env['CI_NODE_INDEX'].to_s
+      node = env['CIRCLE_NODE_INDEX'].to_s if node.empty? && env['CIRCLE_NODE_TOTAL'].to_i > 1
+      node unless node.empty?
     end
   end
 end

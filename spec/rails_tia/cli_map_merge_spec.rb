@@ -15,7 +15,7 @@ RSpec.describe 'rails-tia map merge with expected workers' do
 
   def stub_ci(**values)
     allow(ENV).to receive(:[]).and_call_original
-    %w(CI_COMMIT_SHA GITHUB_SHA CI_PIPELINE_ID GITHUB_RUN_ID).each do |name|
+    %w(CI_COMMIT_SHA GITHUB_SHA CIRCLE_SHA1 CI_PIPELINE_ID GITHUB_RUN_ID CIRCLE_PIPELINE_ID).each do |name|
       allow(ENV).to receive(:[]).with(name).and_return(values[name.to_sym])
     end
   end
@@ -150,6 +150,10 @@ RSpec.describe 'rails-tia map merge with expected workers' do
                            /not from the current commit def456: .*a\.json\.gz \(abc123\)/],
       'an earlier GitLab pipeline of the same commit' => [{ CI_COMMIT_SHA: 'abc123', CI_PIPELINE_ID: '1300' },
                                                           /not from the current CI run 1300/],
+      'an earlier CircleCI pipeline of the same commit' => [{ CIRCLE_SHA1: 'abc123', CIRCLE_PIPELINE_ID: '1300' },
+                                                            /not from the current CI run 1300/],
+      'another commit on CircleCI' => [{ CIRCLE_SHA1: 'def456', CIRCLE_PIPELINE_ID: '1201' },
+                                       /not from the current commit def456/],
     }.each do |source, (ci, error)|
       it "keeps the previous map when a complete set comes from #{source}" do
         complete_fragments
