@@ -28,6 +28,7 @@ module RailsTia
         'total_spec_count' => all_specs.size,
         'unmapped_spec_count' => unmapped_specs&.size,
         'added_unmapped_spec_count' => @result.added_unmapped_specs&.size,
+        'added_failed_spec_count' => @result.added_failed_specs&.size,
         'spec_ratio' => ratio(@result.specs.size, all_specs.size),
         'map_id' => @map_id,
         'map_commit_sha' => @map&.commit_sha,
@@ -60,7 +61,7 @@ module RailsTia
     end
 
     def summary(data = to_h, prediction: nil)
-      [selection_summary(data, prediction), unmapped_summary, unmatched_summary].compact.join("\n")
+      [selection_summary(data, prediction), unmapped_summary, failed_summary, unmatched_summary].compact.join("\n")
     end
 
     private
@@ -83,11 +84,14 @@ module RailsTia
       end
     end
 
-    def unmapped_summary
-      specs = @result.added_unmapped_specs
+    def unmapped_summary = added_summary(@result.added_unmapped_specs, 'missing from the map')
+
+    def failed_summary = added_summary(@result.added_failed_specs, 'that failed when the map was generated')
+
+    def added_summary(specs, description)
       return nil if @result.full_run? || specs.nil? || specs.empty?
 
-      "[rails_tia] Selected #{specs.size} #{specs.size == 1 ? 'spec' : 'specs'} missing from the map: #{Fallback.sample(specs)}"
+      "[rails_tia] Selected #{specs.size} #{specs.size == 1 ? 'spec' : 'specs'} #{description}: #{Fallback.sample(specs)}"
     end
 
     def unmatched_summary

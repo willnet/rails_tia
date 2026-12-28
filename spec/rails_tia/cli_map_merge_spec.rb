@@ -84,24 +84,45 @@ RSpec.describe 'rails-tia map merge with expected workers' do
     end
   end
 
-  it 'counts the stale fragment of a failed run as present and keeps the merged map stale' do
-    fragment('a', node: nil, process: '1')
-    stale = RailsTia::Map.new(commit_sha: 'abc123', run_id: '1201', worker: RailsTia::Map::Worker.new(nil, '2'))
-    stale.tap(&:mark_stale!).add('spec/b_spec.rb', []).dump(File.join(@dir, 'b.json.gz'))
-
-    expect { expect(merge('--expect-processes', '2')).to eq(0) }.to output(/Merged 2 fragments/).to_stderr
-    expect(RailsTia::Map.load(@output).stale?(max_age_days: 3)).to be(true)
+  def second_fragment(node)
+    map = RailsTia::Map.new(generated_at: Time.now, commit_sha: 'abc123', run_id: '1201',
+                            worker: RailsTia::Map::Worker.new(node, '2'))
+    yield map.add('spec/b_spec.rb', [])
+    map.dump(File.join(@dir, 'b.json.gz'))
   end
 
-  it 'keeps rejecting a stale fragment in a GitLab map job' do
+  it 'counts an incomplete fragment as present and says that the merged map is incomplete' do
+    fragment('a', node: nil, process: '1')
+    second_fragment(nil, &:mark_incomplete!)
+
+    expect { expect(merge('--expect-processes', '2')).to eq(0) }
+      .to output(%r{Merged 2 fragments .*\(2 specs / \d+ sources / incomplete\)$}).to_stderr
+    expect(RailsTia::Map.load(@output)).not_to be_complete
+  end
+
+  it 'reports how many specs failed in a complete map' do
+    fragment('a', node: nil, process: '1')
+    second_fragment(nil) { |map| map.mark_failed(['spec/b_spec.rb']) }
+
+    expect { expect(merge('--expect-processes', '2')).to eq(0) }.to output(%r{sources / 1 specs failed\)$}).to_stderr
+    expect(RailsTia::Map.load(@output)).to be_complete
+  end
+
+  it 'keeps rejecting an incomplete fragment in a GitLab map job' do
     fragment('a', node: '3', process: '1')
-    stale = RailsTia::Map.new(commit_sha: 'abc123', run_id: '1201', worker: RailsTia::Map::Worker.new('3', '2'))
-    stale.tap(&:mark_stale!).add('spec/b_spec.rb', []).dump(File.join(@dir, 'b.json.gz'))
+    second_fragment('3', &:mark_incomplete!)
     stub_ci(CI_COMMIT_SHA: 'abc123', CI_PIPELINE_ID: '1201')
 
     expect { expect(merge('--expect-nodes', '3', '--expect-processes', '2')).to eq(1) }
-      .to output(/Invalid or stale map fragment: .*b\.json\.gz/).to_stderr
+      .to output(/Incomplete map fragment: .*b\.json\.gz/).to_stderr
     expect(File.exist?(@output)).to be(false)
+  end
+
+  it 'reports a GitLab fragment without tests as incomplete if its run failed before any test' do
+    RailsTia::Map.new(generated_at: Time.now, commit_sha: 'abc123').mark_incomplete!.dump(File.join(@dir, 'map-empty.json.gz'))
+    stub_ci(CI_COMMIT_SHA: 'abc123', CI_PIPELINE_ID: '1201')
+
+    expect { expect(merge).to eq(1) }.to output(/Incomplete map fragment: .*map-empty\.json\.gz/).to_stderr
   end
 
   it 'also checks workers when validating GitLab fragments against the job commit' do

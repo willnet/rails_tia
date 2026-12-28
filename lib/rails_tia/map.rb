@@ -11,7 +11,10 @@ module RailsTia
   # Queries always go from changed sources to affected specs,
   # so store dependencies as a reverse index: source -> Set(spec).
   class Map
-    FORMAT_VERSION = 1
+    # Version 2 added complete and failed_specs. Readers of version 1 ignore unknown fields and would trust an
+    # incomplete map, so they must reject the new version.
+    FORMAT_VERSION = 2
+    READABLE_VERSIONS = [1, FORMAT_VERSION].freeze
 
     class FormatError < StandardError; end
 
@@ -29,7 +32,7 @@ module RailsTia
       end
     end
 
-    attr_reader :generated_at, :commit_sha, :run_id
+    attr_reader :generated_at, :commit_sha, :run_id, :failed_specs
     # Only fragments identify a worker. A merged map describes several.
     attr_accessor :worker
 
@@ -81,6 +84,8 @@ module RailsTia
 
     def initialize(generated_at: nil, commit_sha: nil, run_id: nil, worker: nil)
       @specs = Set.new
+      @failed_specs = Set.new
+      @complete = true
       @edges = {}
       @generated_at = generated_at
       @commit_sha = commit_sha
@@ -127,6 +132,9 @@ module RailsTia
         raise FormatError, "commit_sha mismatch: #{@commit_sha} and #{other.commit_sha}"
       end
 
+      @complete &&= other.complete?
+      # Another fragment may have run the same spec without a failure, but possibly only some of its examples.
+      @failed_specs.merge(other.failed_specs)
       @specs.merge(other.specs)
       other.sources.each do |source|
         (@edges[source] ||= Set.new).merge(other.specs_for(source))
@@ -140,6 +148,7 @@ module RailsTia
     end
 
     def validate_fragment!(path, max_age_days:, expected_commit:)
+      raise FormatError, "Incomplete map fragment: #{path}" unless complete?
       raise FormatError, "Empty map fragment: #{path}" if empty?
       raise FormatError, "Invalid or stale map fragment: #{path}" if stale?(max_age_days: max_age_days)
       if expected_commit && commit_sha != expected_commit
@@ -147,8 +156,19 @@ module RailsTia
       end
     end
 
-    def mark_stale!
-      @generated_at = Time.at(0)
+    # An interrupted run or a collection error can leave any spec without some of its dependencies.
+    def mark_incomplete!
+      @complete = false
+      self
+    end
+
+    def complete? = @complete
+
+    # A spec stops recording dependencies where it fails, so the recorded ones cannot rule it out.
+    def mark_failed(specs)
+      @specs.merge(specs)
+      @failed_specs.merge(specs)
+      self
     end
 
     # Treat an unknown generation timestamp as stale to stay conservative.
@@ -180,6 +200,8 @@ module RailsTia
         'generated_at' => @generated_at&.utc&.iso8601,
         'commit_sha' => @commit_sha,
         'run_id' => @run_id,
+        'complete' => @complete,
+        'failed_specs' => @failed_specs.sort,
       }
       # Omit the key for merged maps so their map IDs match those of maps written without worker support.
       metadata['worker'] = { 'node' => @worker.node, 'process' => @worker.process } if @worker
@@ -194,7 +216,7 @@ module RailsTia
       raise FormatError, 'map must be an object' unless hash.is_a?(Hash)
 
       version = hash['format_version']
-      raise FormatError, "unsupported format_version: #{version.inspect}" unless version == FORMAT_VERSION
+      raise FormatError, "unsupported format_version: #{version.inspect}" unless READABLE_VERSIONS.include?(version)
 
       spec_list = hash['specs']
       source_list = hash['sources']
@@ -212,6 +234,14 @@ module RailsTia
         raise FormatError, 'edges must contain one array of valid spec indices per source'
       end
 
+      complete, failed_specs = version == 1 ? [true, []] : hash.values_at('complete', 'failed_specs')
+      raise FormatError, "invalid complete: #{complete.inspect}" unless [true, false].include?(complete)
+      unless failed_specs.is_a?(Array) && (failed_specs - spec_list).empty?
+        raise FormatError, 'failed_specs must be an array of paths listed in specs'
+      end
+
+      @complete = complete
+      @failed_specs = Set.new(failed_specs)
       @specs = Set.new(spec_list)
       @edges = {}
       source_list.each_with_index do |source, i|

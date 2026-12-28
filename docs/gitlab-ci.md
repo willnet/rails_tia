@@ -35,7 +35,7 @@ rspec-map:
       # Logs, coverage, and other reports can share the artifacts.
 ```
 
-`map merge` validates every fragment before writing the node map. Each fragment must contain at least one test file, be no older than `map.max_age_days`, and match `CI_COMMIT_SHA`. An empty worker fragment fails the merge even if other workers recorded tests. If a node runs several processes, for example with parallel_tests, pass the process count to `--expect-processes` so a process that wrote no fragment also fails the merge. GitLab sets `CI_NODE_INDEX` in numeric parallel jobs, so also pass `--expect-nodes "$CI_NODE_INDEX"` there. See [merging the fragments](usage.md#merge-the-fragments) for the checks.
+`map merge` validates every fragment before writing the node map. Each fragment must be complete, contain at least one test file, be no older than `map.max_age_days`, and match `CI_COMMIT_SHA`. An empty worker fragment fails the merge even if other workers recorded tests. If a node runs several processes, for example with parallel_tests, pass the process count to `--expect-processes` so a process that wrote no fragment also fails the merge. GitLab sets `CI_NODE_INDEX` in numeric parallel jobs, so also pass `--expect-nodes "$CI_NODE_INDEX"` there. See [merging the fragments](usage.md#merge-the-fragments) for the checks.
 
 A fixed `.json` or `.json.gz` path lets GitLab serve a single file per node. With a directory or glob (including the default `tmp/rails_tia/fragments`), fetch downloads each node's archive and reads all matching fragments.
 
@@ -64,7 +64,7 @@ Fetch skips a candidate and prints the reason on standard error if any of the fo
 - its map jobs are missing, incomplete, or not all successful,
 - their artifacts have expired or lack the configured file,
 - a job finished more than `map.max_age_days` ago, or
-- a map is empty, corrupt, stale, or from another commit.
+- a map is empty, corrupt, incomplete, stale, or from another commit.
 
 If no candidate is usable, `map fetch` removes the local map and succeeds, so selection runs the full suite with `reason_code` `missing_map`. Track that reason in the [run history](reports.md#run-history) to notice a map that is never usable, for example after a configuration mistake.
 

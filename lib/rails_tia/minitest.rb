@@ -26,8 +26,8 @@ module RailsTia
       end
       @class_trace.enable
       # A load error or interrupted worker pool may never reach after_run.
-      Map.new(generated_at: Time.at(0), commit_sha: RailsTia.commit_sha, run_id: RailsTia.run_id, worker: @worker)
-         .dump(fragment_path)
+      Map.new(generated_at: Time.now, commit_sha: RailsTia.commit_sha, run_id: RailsTia.run_id, worker: @worker)
+         .mark_incomplete!.dump(fragment_path)
     end
 
     def start
@@ -53,7 +53,7 @@ module RailsTia
       return unless Process.pid == @parent && @tracking
 
       finish
-      save(!@passed, minitest_version: ::Minitest::VERSION)
+      save(complete: !!@passed, minitest_version: ::Minitest::VERSION)
     end
 
     def enter(klass, name)

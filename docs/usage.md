@@ -56,13 +56,13 @@ Disable SimpleCov during Minitest collection. The collector needs ordinary line 
 
 ### Merge the fragments
 
-After a successful run, gather the fragments from every node and process in `map.fragment_dir` and merge them into `tmp/rails_tia/map.json.gz` (the default `map.path`).
+After the run, gather the fragments from every node and process in `map.fragment_dir` and merge them into `tmp/rails_tia/map.json.gz` (the default `map.path`).
 
 ```bash
 bundle exec rails-tia map merge
 ```
 
-Each fragment records the worker that wrote it: its node from `CI_NODE_INDEX` and its process from `TEST_ENV_NUMBER`. An empty `TEST_ENV_NUMBER`, which parallel_tests uses for its first process, and an unset one both count as process 1. Fragment names start with these values and end with a random part, such as `map-unit-0-2-1f0c9a7e3b5d2486.json.gz`, so fragments from different containers do not overwrite each other. To customize paths, set `RAILS_TIA_FRAGMENT_PATH` per worker or pass `--fragments DIR` and `--output PATH` to `map merge`. Fragments recorded at different commits fail the merge. A failed test or hook marks the map stale and triggers a full run at selection.
+Each fragment records the worker that wrote it: its node from `CI_NODE_INDEX` and its process from `TEST_ENV_NUMBER`. An empty `TEST_ENV_NUMBER`, which parallel_tests uses for its first process, and an unset one both count as process 1. Fragment names start with these values and end with a random part, such as `map-unit-0-2-1f0c9a7e3b5d2486.json.gz`, so fragments from different containers do not overwrite each other. To customize paths, set `RAILS_TIA_FRAGMENT_PATH` per worker or pass `--fragments DIR` and `--output PATH` to `map merge`. Fragments recorded at different commits fail the merge. See [failed and interrupted runs](#failed-and-interrupted-runs) for what the map records when tests fail.
 
 For parallel collection, tell `map merge` which workers to expect. `--expect-nodes` takes a comma-separated list of `CI_NODE_INDEX` values, and `--expect-processes N` expects processes 1 through N on each node. Without `--expect-nodes`, the fragments must come from processes without `CI_NODE_INDEX`, and without `--expect-processes`, each node must run one process.
 
@@ -70,13 +70,25 @@ For parallel collection, tell `map merge` which workers to expect. `--expect-nod
 bundle exec rails-tia map merge --expect-nodes unit-0,unit-1,system-0 --expect-processes 2
 ```
 
-The merge fails without writing a map if a fragment is missing, comes from an unexpected or repeated worker, records no worker, contains no test files, or comes from another commit or CI run. In CI, where `GITHUB_SHA` or `CI_COMMIT_SHA` and `GITHUB_RUN_ID` or `CI_PIPELINE_ID` are set, every fragment must match the merging job's commit and run, so merge in the same CI run as the workers. Outside CI, the fragments only need to match each other. A stale fragment from a failed test or hook still counts as present and makes the merged map stale. In a GitLab map job, the [GitLab checks](gitlab-ci.md#map-job) also run and reject it.
+The merge fails without writing a map if a fragment is missing, comes from an unexpected or repeated worker, records no worker, contains no test files, or comes from another commit or CI run. In CI, where `GITHUB_SHA` or `CI_COMMIT_SHA` and `GITHUB_RUN_ID` or `CI_PIPELINE_ID` are set, every fragment must match the merging job's commit and run, so merge in the same CI run as the workers. Outside CI, the fragments only need to match each other. An incomplete fragment still counts as present and makes the merged map incomplete. In a GitLab map job, the [GitLab checks](gitlab-ci.md#map-job) also run and reject it.
 
 After the first merge, run `bundle exec rails-tia doctor` to check your configuration, test discovery, map freshness, CI adapter, and static mappings. If a fresh map omits discovered test files, the map check still passes and reports the count and the first five paths. Selection includes these files [every time](#test-files-missing-from-the-map), so check that `spec_glob` matches the tests that the map job runs.
 
+### Failed and interrupted runs
+
+An RSpec map stays usable when examples fail. It lists the spec files that failed, and `select` includes them whatever changed, because a failing example records no dependencies beyond the failure. Standard error names up to five of them, and `added_failed_spec_count` records how many were selected for this reason alone. Rerunning the failed examples successfully does not remove a file from the list. The next map generated without the failure does. If you retry failures, leave the formatter out of the retry command.
+
+The map is incomplete, and selection runs the full suite, in the following cases.
+
+- RSpec stopped early, for example because of `--fail-fast` or a signal. Do not use `--fail-fast` when generating a map.
+- A spec file failed to load.
+- A `before/after(:context)` or `before/after(:suite)` hook failed.
+- A Minitest test failed.
+- Collection itself failed, for example because Rubydex could not build its index.
+
 ## Select and run tests
 
-`select` prints one path per line or nothing when no tests match. A missing or stale map, or a matching full-run rule, produces a single `full_run_token` (`spec` for RSpec, `test/` for the Minitest preset, `__ALL_SPECS__` for the RSpec preset with [packs](#packs)). This Bash script preserves paths with spaces, skips an empty selection, and propagates errors.
+`select` prints one path per line or nothing when no tests match. A missing, incomplete, or stale map, or a matching full-run rule, produces a single `full_run_token` (`spec` for RSpec, `test/` for the Minitest preset, `__ALL_SPECS__` for the RSpec preset with [packs](#packs)). This Bash script preserves paths with spaces, skips an empty selection, and propagates errors.
 
 ```bash
 #!/usr/bin/env bash

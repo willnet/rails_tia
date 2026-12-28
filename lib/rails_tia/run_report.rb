@@ -65,7 +65,8 @@ module RailsTia
         {
           map_id: measure(:archive_map) { archive_map(json) }, map_commit_sha: map.commit_sha,
           generated_at: map.generated_at&.utc&.iso8601, map_run_id: map.run_id,
-          fragment_ids: fragment_ids, fragment_count: fragments.size, spec_count: map.specs.size,
+          fragment_ids: fragment_ids, fragment_count: fragments.size, complete: map.complete?,
+          spec_count: map.specs.size, failed_spec_count: map.failed_specs.size,
           source_count: counts.size, edge_count: counts.values.sum,
           top_sources: counts.sort_by { |source, count| [-count, source] }.first(10).to_h,
         }

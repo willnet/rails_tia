@@ -73,8 +73,8 @@ module RailsTia
 
       # Use the map whose run is closest in time to the base commit, preferring one of that commit. select covers the
       # difference between the two commits, so neither an ancestor of the base nor a finished run is required, and the
-      # order only affects how much of the suite runs. An artifact that is missing, expired, or stale skips to the
-      # next one. Authentication, API, and transport errors and invalid maps fail the fetch.
+      # order only affects how much of the suite runs. An artifact that is missing or expired, or whose map is incomplete
+      # or stale, skips to the next one. Authentication, API, and transport errors and invalid maps fail the fetch.
       def fetch_map_fragments(dest_dir)
         return [] unless merge_request?
 
@@ -224,7 +224,7 @@ module RailsTia
         path = stage_map(archive, candidate, dest_dir) if archive
         return path if path
 
-        reason = archive ? 'the map is stale' : 'the artifact is no longer available'
+        reason = archive ? 'the map is incomplete or stale' : 'the artifact is no longer available'
         warn "[rails_tia] Skipping map artifact #{candidate.artifact_id} of run #{candidate.run_id}: #{reason}"
         nil
       end
@@ -247,10 +247,11 @@ module RailsTia
         Dir.mktmpdir('fetch-', dest_dir) do |staging|
           path = extract_map(archive, candidate.artifact_id, staging)
           map = Map.load(path)
-          if map.empty? || map.commit_sha != candidate.commit_sha || map.generated_at.nil?
+          # An incomplete map can be empty, because RSpec runs no examples if a spec file fails to load.
+          if (map.complete? && map.empty?) || map.commit_sha != candidate.commit_sha || map.generated_at.nil?
             raise Map::FormatError, "Invalid map or unexpected source commit in GitHub artifact #{candidate.artifact_id}"
           end
-          return if map.stale?(max_age_days: @config.map_max_age_days)
+          return if !map.complete? || map.stale?(max_age_days: @config.map_max_age_days)
 
           output = File.join(dest_dir, File.basename(path))
           File.rename(path, output)

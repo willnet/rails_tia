@@ -70,6 +70,39 @@ RSpec.describe RailsTia::Map do
       end
     end
 
+    it 'round-trips the failed specs and whether the collection was complete' do
+      loaded = described_class.new.load_hash(JSON.parse(JSON.generate(map.to_h)))
+      expect(loaded).to be_complete
+      expect(loaded.failed_specs).to be_empty
+
+      map.mark_failed(%w(spec/b_spec.rb)).mark_incomplete!
+      loaded = described_class.new.load_hash(JSON.parse(JSON.generate(map.to_h)))
+      expect(loaded).not_to be_complete
+      expect(loaded.failed_specs).to contain_exactly('spec/b_spec.rb')
+      expect(loaded.generated_at).to eq Time.utc(2026, 9, 1, 3, 0, 0)
+    end
+
+    it 'reads version 1, which marked a failed run with a stale generation time' do
+      old = map.to_h.except('complete', 'failed_specs').merge('format_version' => 1)
+      loaded = described_class.new.load_hash(old)
+      expect(loaded).to be_complete
+      expect(loaded.failed_specs).to be_empty
+      expect(loaded.specs).to contain_exactly('spec/a_spec.rb', 'spec/b_spec.rb')
+
+      failed = described_class.new.load_hash(old.merge('generated_at' => '1970-01-01T00:00:00Z'))
+      expect(failed.stale?(max_age_days: 3)).to be true
+    end
+
+    [
+      ['complete', nil], ['complete', 'true'],
+      ['failed_specs', nil], ['failed_specs', 'spec/a_spec.rb'], ['failed_specs', ['spec/unknown_spec.rb']],
+    ].each do |key, value|
+      it "rejects #{key} with the value #{value.inspect}" do
+        expect { described_class.new.load_hash(map.to_h.merge(key => value)) }
+          .to raise_error(described_class::FormatError, /#{key}/)
+      end
+    end
+
     it 'rejects files with an unsupported format_version' do
       Dir.mktmpdir do |dir|
         path = File.join(dir, 'map.json')
@@ -158,14 +191,28 @@ RSpec.describe RailsTia::Map do
       end
     end
 
-    it 'stays stale when any fragment is stale' do
+    it 'is incomplete when any fragment is incomplete' do
       Dir.mktmpdir do |dir|
-        stale = described_class.new(commit_sha: 'abc123').tap(&:mark_stale!).add('spec/b_spec.rb', ['app/b.rb'])
+        incomplete = described_class.new(commit_sha: 'abc123').add('spec/b_spec.rb', ['app/b.rb']).mark_incomplete!
           .dump(File.join(dir, 'b.json.gz'))
+        paths = [fragment(dir, 'a'), incomplete]
 
-        merged = described_class.merge_files([fragment(dir, 'a', generated_at: Time.now), stale])
+        expect(described_class.merge_files([fragment(dir, 'a')])).to be_complete
+        expect([paths, paths.reverse].map { |order| described_class.merge_files(order).complete? }).to eq [false, false]
+      end
+    end
 
-        expect(merged.stale?(max_age_days: 3)).to be true
+    it 'keeps a spec as failed when another fragment has the same spec without a failure' do
+      Dir.mktmpdir do |dir|
+        failed = described_class.new(commit_sha: 'abc123').add('spec/a_spec.rb', []).mark_failed(['spec/a_spec.rb'])
+          .dump(File.join(dir, 'failed.json.gz'))
+        paths = [fragment(dir, 'a'), failed]
+
+        [paths, paths.reverse].each do |order|
+          merged = described_class.merge_files(order)
+          expect(merged.failed_specs).to contain_exactly('spec/a_spec.rb')
+          expect(merged.specs_for('app/a.rb')).to contain_exactly('spec/a_spec.rb')
+        end
       end
     end
 

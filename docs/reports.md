@@ -8,7 +8,7 @@ If no map exists at `map.path`, all four `map_*` fields are `null`.
 | --- | --- |
 | `full_run` | Whether `select` printed `full_run_token`. |
 | `reason` | Why the full suite runs, or `null` for a selection. |
-| `reason_code` | `not_merge_request`, `missing_map`, `stale_map`, `label`, `title`, `commit_message`, `changed_file_limit`, `path`, `added_since_map`, or `forced` for a full run, otherwise `null`. |
+| `reason_code` | `not_merge_request`, `missing_map`, `incomplete_map`, `stale_map`, `label`, `title`, `commit_message`, `changed_file_limit`, `path`, `added_since_map`, or `forced` for a full run, otherwise `null`. |
 | `own_reason_code` | The `reason_code` that the merge or pull request's own changes would give, ignoring `RAILS_TIA_FORCE_FULL_RUN`. `null` if no rule matches them on their own. If `reason_code` is `path` or `changed_file_limit` and this is `null`, the rule would not have matched without the changes between the map commit and the base commit. `added_since_map` depends only on those changes, so it never appears here. |
 | `changed_file_count` | Number of changed files, without those in `changed_file_since_map_count`. |
 | `changed_file_since_map_count` | Number of other files that differ between the map commit and the base commit. Selection and full-run rules cover them too. `null` when the commits were not compared. Only the GitHub Actions adapter compares them, and only for a usable map that records its commit. Also `null` if the comparison failed during a full run. |
@@ -17,6 +17,7 @@ If no map exists at `map.path`, all four `map_*` fields are `null`.
 | `total_spec_count` | Number of test files matching `spec_glob`. |
 | `unmapped_spec_count` | Number of test files matching `spec_glob` that the map does not list, apart from changed test files, or `null` when the map is missing or empty. |
 | `added_unmapped_spec_count` | Number of test files that the prediction includes only because the map does not list them, or `null` without a prediction. `0` when `select_unmapped_specs` is `false`. |
+| `added_failed_spec_count` | Number of test files that the prediction includes only because they [failed when the map was generated](usage.md#failed-and-interrupted-runs), or `null` without a prediction. |
 | `spec_ratio` | `selected_spec_count` divided by `total_spec_count`. |
 | `map_id` | SHA-256 digest of the uncompressed map JSON. The [run history](#run-history) archives merged maps under this ID. |
 | `map_commit_sha` | Commit used to generate the map, or `null` outside CI at generation time. |
@@ -43,11 +44,12 @@ Selection reports include the [selection metrics](#selection-metrics) and the fo
 | `changed_files_since_map` | The files counted by `changed_file_since_map_count`, or `null`. |
 | `added_files_since_map` | Files in the base commit that the map commit lacks, including any in `changed_files`. `null` when `changed_files_since_map` is. |
 | `forced` | Whether `RAILS_TIA_FORCE_FULL_RUN` forced a full run (`1` or `true`). `reason_code` reports another rule when one also applies. |
-| `prediction` | The map's selection ignoring full-run rules: `specs`, `spec_count`, `spec_ratio`, and `time_ratio` with `--junit-dir`. It matches `selected_specs` for a selection and is `null` when the map is missing or stale, outside merge requests, or when computing it failed. |
+| `prediction` | The map's selection ignoring full-run rules: `specs`, `spec_count`, `spec_ratio`, and `time_ratio` with `--junit-dir`. It matches `selected_specs` for a selection and is `null` when the map is missing, incomplete, or stale, outside merge requests, or when computing it failed. |
 | `prediction_error` | Why computing the prediction, or comparing the map commit with the base commit for it, failed during a full run, otherwise `null`. The full run proceeds. |
 | `matches` | Per changed file, including `changed_files_since_map`, how many of the prediction's specs came from the map, static mappings, or the file itself. Present when `prediction` is present. |
 | `unmatched_files` | Files in `changed_files` for which the prediction found no test, excluding test files, `full_run.paths`, and `unrelated_paths`. `null` without a prediction. |
 | `unmapped_specs` | Test files matching `spec_glob` that the map does not list, apart from changed test files. The prediction includes all of them unless `select_unmapped_specs` is `false`. `null` when the map is missing or empty. |
+| `added_failed_specs` | The test files counted by `added_failed_spec_count`, or `null`. |
 | `changed_files_source` | `ci` when the CI adapter supplied the changed files, `file` for `--changed-files-from`, or `base` for `--base`. |
 | `base_sha` | The commit that `changed_files` starts from: the full SHA that `--base` resolved to, or the pull request's baseline with the GitHub Actions adapter. Otherwise `null`. |
 

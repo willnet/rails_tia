@@ -96,20 +96,25 @@ RSpec.describe RailsTia::Metrics do
     end
   end
 
-  it 'counts specs selected only because the map lacks them and names them for a selection' do
-    with_project(SPECS) do |root|
-      config = config_for(root)
-      added = SPECS.last(2)
-      selection = described_class.new(config: config, result: result(specs: SPECS.last(3), added_unmapped_specs: added))
-      full_run = described_class.new(config: config, result: result(specs: SPECS, full_run: true, added_unmapped_specs: added))
-      unavailable = described_class.new(config: config, result: result(specs: SPECS, full_run: true))
+  {
+    added_unmapped_specs: ['added_unmapped_spec_count', 'missing from the map'],
+    added_failed_specs: ['added_failed_spec_count', 'that failed when the map was generated'],
+  }.each do |field, (count, description)|
+    it "counts specs selected only as ones #{description} and names them for a selection" do
+      with_project(SPECS) do |root|
+        config = config_for(root)
+        added = { field => SPECS.last(2) }
+        selection = described_class.new(config: config, result: result(specs: SPECS.last(3), **added))
+        full_run = described_class.new(config: config, result: result(specs: SPECS, full_run: true, **added))
+        unavailable = described_class.new(config: config, result: result(specs: SPECS, full_run: true))
 
-      expect(selection.to_h).to include('added_unmapped_spec_count' => 2)
-      expect(selection.summary.lines.last)
-        .to eq('[rails_tia] Selected 2 specs missing from the map: spec/c_spec.rb, spec/d_spec.rb')
-      expect(full_run.to_h).to include('added_unmapped_spec_count' => 2)
-      expect(full_run.summary).not_to include('missing from the map')
-      expect(unavailable.to_h).to include('added_unmapped_spec_count' => nil)
+        expect(selection.to_h).to include(count => 2)
+        expect(selection.summary.lines.last)
+          .to eq("[rails_tia] Selected 2 specs #{description}: spec/c_spec.rb, spec/d_spec.rb")
+        expect(full_run.to_h).to include(count => 2)
+        expect(full_run.summary).not_to include(description)
+        expect(unavailable.to_h).to include(count => nil)
+      end
     end
   end
 

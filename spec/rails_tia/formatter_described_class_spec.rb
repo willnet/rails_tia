@@ -108,7 +108,7 @@ RSpec.describe 'described class dependency mapping' do
         end
         expect(map.specs).to contain_exactly('spec/a_spec.rb', 'spec/b_spec.rb', 'spec/other_spec.rb')
         expect(map.sources).not_to include(a_string_matching(/outside/))
-        expect(map.to_h.fetch('format_version')).to eq(1)
+        expect(map.to_h.fetch('format_version')).to eq(2)
       end
     end
   end
