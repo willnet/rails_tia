@@ -171,4 +171,4 @@ The workflow restores the map from the CircleCI cache, so there is no `map fetch
 
 | Key | Default | Purpose |
 | --- | --- | --- |
-| `ci.circleci.base_branch` | `main` | Branch that pull requests target. The changed files start where the pull request branched from it, and its own pipelines run the full suite. |
+| `ci.circleci.base_branch` | `main` | Branch that pull requests target. The changed files start where the pull request branched from it, and its own pipelines run the full suite. See the guide if [pull requests also target other branches](circleci.md#pull-requests-into-other-branches). |

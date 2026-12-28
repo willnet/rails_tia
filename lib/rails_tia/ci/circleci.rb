@@ -10,11 +10,21 @@ module RailsTia
 
       class Error < RailsTia::Error; end
 
-      # CircleCI does not provide the base branch of a pull request, so a pipeline of the configured base branch, such
-      # as one for a release pull request, runs the full suite.
+      # Compared with the configured base branch, a pull request into another branch can seem to lack files that it
+      # changes there. Jobs do not know the target by default, so this relies on the workflow to pass it.
       def merge_request?
         branch = environment('CIRCLE_BRANCH')
-        !branch.empty? && !environment('CIRCLE_PULL_REQUEST').empty? && branch != base_branch
+        return false if branch.empty? || branch == base_branch || environment('CIRCLE_PULL_REQUEST').empty?
+
+        !other_target?
+      end
+
+      def context
+        if other_target?
+          warn "[rails_tia] The pull request targets #{target_branch}, not ci.circleci.base_branch (#{base_branch}), " \
+               'so the full suite runs'
+        end
+        super
       end
 
       def labels
@@ -52,6 +62,14 @@ module RailsTia
         raise Error, 'Set ci.circleci.base_branch to the target branch of pull requests' if branch.empty?
 
         branch
+      end
+
+      def other_target? = !target_branch.nil? && target_branch != base_branch
+
+      def target_branch
+        branch = environment('RAILS_TIA_PULL_REQUEST_BASE')
+        # CircleCI writes this for a pipeline value that is not set, as in pipelines for pushes.
+        branch unless branch.empty? || branch == '<nil>'
       end
 
       def environment(name) = ENV[name].to_s

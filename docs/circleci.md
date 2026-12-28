@@ -105,9 +105,22 @@ For Minitest, replace the RSpec collection step with the [Minitest command](usag
 
 - A push before the pull request is opened has no pull request yet. To avoid full runs for such pushes, limit builds to branches with pull requests in the CircleCI project settings.
 - A pull request from `base_branch` into another branch, such as a release branch, runs the full suite.
-- A pull request into another branch is still compared with `base_branch`. The selection then also covers the changes of the branch that it targets.
+- A pull request into another branch is compared with `base_branch` unless you [pass its target](#pull-requests-into-other-branches).
 
 CircleCI does not give jobs the labels or title of a pull request. `full_run.labels` has no effect, and `select` warns if you set it. `full_run.tokens` checks only the message of the head commit. To force a full run, put a token in that message or set `RAILS_TIA_FORCE_FULL_RUN=1`.
+
+### Pull requests into other branches
+
+If your pull requests target several branches, comparing them with `base_branch` can leave out specs. Suppose that `main` changed `pricing.rb` after the `release` branch was cut. A pull request that starts from `main`, changes `feature.rb`, and targets `release` brings both changes into `release`. The selection covers only `feature.rb`.
+
+`select` runs the full suite for such a pull request if it knows the target. CircleCI provides the target only in pipelines that a GitHub pull request event started, not in pipelines for pushes. If your project uses pull request events, add this to the job that runs `select`.
+
+```yaml
+environment:
+  RAILS_TIA_PULL_REQUEST_BASE: << pipeline.event.pull_request.base.ref >>
+```
+
+Without the target, `select` cannot detect the difference. [Force a full run](#which-pipelines-select-specs) for pull requests into other branches, or run the full suite on those branches after the merge.
 
 ## Which map a pull request uses
 

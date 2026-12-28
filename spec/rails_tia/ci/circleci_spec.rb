@@ -6,6 +6,7 @@ RSpec.describe RailsTia::Ci::Circleci do
     values = {
       'CIRCLE_BRANCH' => 'topic',
       'CIRCLE_PULL_REQUEST' => 'https://github.example/example/app/pull/1',
+      'RAILS_TIA_PULL_REQUEST_BASE' => nil,
       'RAILS_TIA_DIFF_BASE' => nil,
       'RAILS_TIA_FORCE_FULL_RUN' => nil,
       'RAILS_TIA_REPORT_DIR' => nil,
@@ -158,6 +159,26 @@ RSpec.describe RailsTia::Ci::Circleci do
 
         expect(reason_code).to eq('not_merge_request')
         expect(adapter.context).to have_attributes(changed_files: [], base_sha: nil, commit_message: nil)
+      end
+    end
+  end
+
+  describe 'the target branch that the workflow passes' do
+    # release was cut before main changed lib/base.rb, so the pull request brings that change into release as well.
+    it 'runs the full suite when the pull request targets another branch' do
+      git('push', '-q', 'origin', "#{@map_commit}:refs/heads/release")
+      dump_map(@base)
+      ENV['RAILS_TIA_PULL_REQUEST_BASE'] = 'release'
+
+      expect { expect(reason_code).to eq('not_merge_request') }.to output(/targets release, not .*\(main\)/).to_stderr
+    end
+
+    ['main', '', '<nil>'].each do |target|
+      it "selects specs when the target is #{target.inspect}" do
+        dump_map(@base)
+        ENV['RAILS_TIA_PULL_REQUEST_BASE'] = target
+
+        expect { expect(select).to eq(0) }.to output("spec/source_spec.rb\n").to_stdout
       end
     end
   end
