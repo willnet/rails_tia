@@ -4,6 +4,7 @@ require 'set'
 require 'stringio'
 require 'time'
 require 'zlib'
+require 'rails_tia/ci_node'
 
 module RailsTia
   # Map spec files to the source files they execute.
@@ -23,7 +24,7 @@ module RailsTia
     Worker = Struct.new(:node, :process) do
       def self.current(env = ENV)
         process = env['TEST_ENV_NUMBER'].to_s
-        new(RailsTia.node_index(env), process.empty? ? '1' : process)
+        new(CiNode.index(env), process.empty? ? '1' : process)
       end
 
       def to_s
