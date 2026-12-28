@@ -47,14 +47,14 @@ map:
 | `full_run.paths` | `[]` | 変更されたパスが、列挙したいずれかの glob に一致し、`full_run.exclude_paths` のどの glob にも一致しない。`Gemfile.lock` のようなプロジェクトルートからの相対パスや、`config/` 配下の任意の深さのファイルに一致する `config/**/*` を使います。 |
 | `full_run.exclude_paths` | `[]` | なし。列挙したいずれかの glob に一致する変更パスは `full_run.paths` の条件になりません。たとえば `config/**/*` から `config/locales/**/*` を除くのに使います。他のルールは引き続き適用されます。 |
 | `full_run.max_changed_files` | `300` | 変更されたファイルの数がこの上限を超える。`null` にすると上限をなくします。 |
-| `full_run.labels` | `[]` | 列挙したいずれかの文字列が、マージリクエストやプルリクエストのラベルと完全に一致する。 |
-| `full_run.tokens` | `[]` | マージリクエストやプルリクエストのタイトル、またはコミットメッセージに、列挙したいずれかの文字列（たとえば `'[run all tests]'`）が含まれる。Git アダプターにはタイトルがないため、コミットメッセージだけを確認します。以前の名前の `commit_message_tokens` はエラーになります。 |
+| `full_run.labels` | `[]` | 列挙したいずれかの文字列が、マージリクエストやプルリクエストのラベルと完全に一致する。CircleCI アダプターはラベルを読めません。 |
+| `full_run.tokens` | `[]` | マージリクエストやプルリクエストのタイトル、またはコミットメッセージに、列挙したいずれかの文字列（たとえば `'[run all tests]'`）が含まれる。Git アダプターと CircleCI アダプターにはタイトルがないため、コミットメッセージだけを確認します。以前の名前の `commit_message_tokens` はエラーになります。 |
 
 それぞれのリストには空でない文字列だけを含めてください。
 
-GitHub Actions アダプターでは、マップのコミットとプルリクエストの基点の間で違いのあるファイルも、`full_run.paths` と `full_run.max_changed_files` の対象になります。マップのコミットにないファイルが基点にある場合は、そのファイルが `spec_glob` か [`unrelated_paths`](#テストのない変更ファイル) に一致しない限り、スイート全体を実行します。理由は[スペックの選択と全件実行へのフォールバック](design.md#スペックの選択と全件実行へのフォールバック)を参照してください。
+GitHub Actions アダプターと CircleCI アダプターでは、マップのコミットとプルリクエストの基点の間で違いのあるファイルも、`full_run.paths` と `full_run.max_changed_files` の対象になります。マップのコミットにないファイルが基点にある場合は、そのファイルが `spec_glob` か [`unrelated_paths`](#テストのない変更ファイル) に一致しない限り、スイート全体を実行します。理由は[スペックの選択と全件実行へのフォールバック](design.md#スペックの選択と全件実行へのフォールバック)を参照してください。
 
-タイトルのトークンは、タイトルが変わるまで有効です。コミットのトークンは、そのコミットのパイプラインにだけ適用されます。タイトルやラベルを変更した後は、CI で新しいパイプラインを実行しないと反映されない場合があります。[GitLab CI](gitlab-ci.md#マージリクエストのジョブ) と [GitHub Actions](github-actions.md#rspec-のワークフロー) のガイドを参照してください。
+タイトルのトークンは、タイトルが変わるまで有効です。コミットのトークンは、そのコミットのパイプラインにだけ適用されます。タイトルやラベルを変更した後は、CI で新しいパイプラインを実行しないと反映されない場合があります。[GitLab CI](gitlab-ci.md#マージリクエストのジョブ)、[GitHub Actions](github-actions.md#rspec-のワークフロー)、[CircleCI](circleci.md#スペックを選択するパイプライン) のガイドを参照してください。
 
 `full_run.paths` から除外したファイルのテストは、マップと静的なルールで選択されます。Ruby のカバレッジは、データとして読み込まれるロケールの YAML を検出できません。ロケールが変わったときにリクエストスペックを実行するには、`full_run.exclude_paths` でプリセットの `config/**/*` ルールから `config/locales/**/*` を除外し、`static_mapping` に次のルールを追加します。
 
@@ -139,7 +139,7 @@ Rubydex は、継承された定数を含め、インデックス済みの名前
 
 ## CI アダプター
 
-`ci.adapter` には `auto`（デフォルト）、`gitlab`、`github_actions`、`git` を指定できます。自動選択では、GitLab CI では GitLab を使い、それ以外の Git のチェックアウトでは Git を使います。ワークフローのアーティファクトを取得するには、`github_actions` を明示的に指定してください。Git アダプターは、ローカルで生成したマップかコピーしたマップを読み込みます。
+`ci.adapter` には `auto`（デフォルト）、`gitlab`、`github_actions`、`circleci`、`git` を指定できます。自動選択では、GitLab CI では GitLab を使い、それ以外の Git のチェックアウトでは Git を使います。ワークフローのアーティファクトを取得するには、`github_actions` を、CircleCI のキャッシュにあるマップを使うには `circleci` を明示的に指定してください。Git アダプターは、ローカルで生成したマップかコピーしたマップを読み込みます。
 
 ### GitLab
 
@@ -164,3 +164,11 @@ Rubydex は、継承された定数を含め、インデックス済みの名前
 | `ci.github_actions.map_workflow` | `null` | ワークフローのファイル名（たとえば `rspec.yml`）または数値の ID。取得に必要です。 |
 | `ci.github_actions.map_event` | `push` | マップを生成するイベント。`push` または `schedule` を使います。 |
 | `ci.github_actions.map_artifact_name` | `rails-tia-map` | マージ済みの `.json` または `.json.gz` のマップを 1 つだけ含むアーティファクトの正確な名前。 |
+
+### CircleCI
+
+マップはワークフローが CircleCI のキャッシュから復元するため、`map fetch` は使いません。ワークフローと、[スペックを選択するパイプライン](circleci.md#スペックを選択するパイプライン)については、[CircleCI のガイド](circleci.md)を参照してください。
+
+| キー | デフォルト | 用途 |
+| --- | --- | --- |
+| `ci.circleci.base_branch` | `main` | プルリクエストのターゲットブランチ。このブランチからプルリクエストが分岐したコミットを、変更ファイルの起点にします。このブランチ自身のパイプラインではスイート全体を実行します。 |

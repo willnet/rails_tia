@@ -23,6 +23,7 @@ NAV_ORDER = %w[
   docs/configuration.md
   docs/github-actions.md
   docs/gitlab-ci.md
+  docs/circleci.md
   docs/audit.md
   docs/reports.md
   docs/design.md

@@ -16,7 +16,8 @@ Gem::Specification.new do |spec|
 
   spec.files = Dir['lib/**/*.rb', 'lib/rails_tia/templates/*.yml.erb', 'ext/rails_tia/*.{rb,c}', 'exe/*',
                    'skills/rails-tia/SKILL.md', 'docs/usage.md', 'docs/audit.md', 'docs/reports.md',
-                   'docs/configuration.md', 'docs/github-actions.md', 'docs/gitlab-ci.md', 'README.md', 'LICENSE.txt']
+                   'docs/configuration.md', 'docs/github-actions.md', 'docs/gitlab-ci.md', 'docs/circleci.md', 'README.md',
+                   'LICENSE.txt']
   spec.extensions = ['ext/rails_tia/extconf.rb']
   spec.bindir = 'exe'
   spec.executables = %w(rails-tia)

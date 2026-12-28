@@ -53,6 +53,9 @@ module RailsTia
           'map_event' => 'push',
           'map_artifact_name' => 'rails-tia-map',
         },
+        'circleci' => {
+          'base_branch' => 'main',
+        },
       },
       'metrics_path' => 'tmp/rails_tia/metrics.json',
     }.freeze
@@ -129,6 +132,7 @@ module RailsTia
     def ci_adapter = dig('ci', 'adapter')
     def gitlab_options = dig('ci', 'gitlab')
     def github_actions_options = dig('ci', 'github_actions')
+    def circleci_options = dig('ci', 'circleci')
 
     def constant_reads_enabled? = @constant_reads
 

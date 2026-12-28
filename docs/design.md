@@ -190,6 +190,18 @@ The adapter chooses the first available base in this order.
 
 Choosing by value handles missing variables across pipeline types. A failed fetch or diff propagates as an error.
 
+## CircleCI maps and pull requests
+
+On CircleCI, the workflow passes the map from the target branch to pull requests through the cache. Workspaces do not reach other pipelines, and downloading an artifact through the API takes a personal token. Such a token acts for one person, expires within a year, and would have to be available to every pull request job. The cache steps need no token. `map fetch` fails with a hint about `restore_cache` instead of reporting that no map is available, because an empty fetch deletes the map that the cache restored.
+
+The cache key contains the commit of the map, so a pull request can ask for its own baseline first and accept the newest map otherwise. The newest map can be older or newer than the baseline. `select` therefore compares the contents of the two commits, with the same code and the same [limitation for files that specs read as data](circleci.md#which-map-a-pull-request-uses) as on GitHub Actions. Apart from that limitation, a distant map only makes the selection larger. An evicted cache leaves no map and causes a full run.
+
+CircleCI names the pull request in `CIRCLE_PULL_REQUEST` but not its target branch, so the target comes from `ci.circleci.base_branch`. The adapter selects specs only when it can tell that the pipeline belongs to a pull request from another branch, and runs the full suite otherwise. This includes pipelines that started before the pull request was opened. The baseline is the merge base with the configured branch. If a pull request targets another branch, the merge base is still an ancestor of its head, so the diff contains all changes of the pull request and possibly more.
+
+Labels are not available to the job. The adapter warns if `full_run.labels` is set, because a label that is supposed to force a full run would otherwise do nothing without any sign.
+
+The CircleCI adapter requires explicit configuration. Existing CircleCI projects that use the generic Git adapter through `auto` can keep their settings.
+
 ## Parallel maps and artifact integrity
 
 Each process writes a fragment. Downloading whole GitLab job archives to read them can be expensive. In one project with 18 nodes, each archive included about 40 MB of logs and coverage, totaling about 700 MB per merge request. Merging fragments within each node gives GitLab a fixed file path to serve directly and preserves per-node completeness checks. For a directory or glob, the adapter streams the archive to a temporary file and finds matching fragments in the ZIP.

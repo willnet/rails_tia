@@ -179,7 +179,7 @@ bundle exec rails-tia select --changed-files-from changed-files.txt
 
 `--base REV` を使うと、コミットとチェックアウトを直接比較します（`git diff REV HEAD`）。タグや `HEAD~3` など、ローカルのどのリビジョンでも使えます。完全な SHA がローカルにない場合、rails_tia は shallow clone を保ったまま `origin` から取得します。この比較には共通の祖先は必要ありません。1 回の実行では `--base` と `--changed-files-from` のどちらか一方を使ってください。
 
-アプリケーションがリポジトリのサブディレクトリにある場合、`--base` と GitLab アダプターは差分をプロジェクトルート（作業ディレクトリまたは `--root`）の中に限定し、そこからの相対パスを返します。GitHub Actions アダプターは、プロジェクトルートの外の変更も、リポジトリの最上位からのパスで返します。
+アプリケーションがリポジトリのサブディレクトリにある場合、`--base` と GitLab アダプターは差分をプロジェクトルート（作業ディレクトリまたは `--root`）の中に限定し、そこからの相対パスを返します。GitHub Actions アダプターと CircleCI アダプターは、プロジェクトルートの外の変更も、リポジトリの最上位からのパスで返します。
 
 ### マップにないテストファイル
 
@@ -195,10 +195,11 @@ bundle exec rails-tia select --changed-files-from changed-files.txt
 
 ## CI との連携
 
-GitLab では `merge_request_event`、GitHub Actions では `pull_request` のときにテストを選択します。それ以外のイベントではスイート全体を実行します。Git アダプター、`--changed-files-from`、`--base` はイベントに関係なくテストを選択します。マップの公開と取得については、使っている CI サービスのガイドを参照してください。
+GitLab では `merge_request_event`、GitHub Actions では `pull_request` のとき、CircleCI では[プルリクエストのあるブランチ](circleci.md#スペックを選択するパイプライン)でテストを選択します。それ以外ではスイート全体を実行します。Git アダプター、`--changed-files-from`、`--base` はイベントに関係なくテストを選択します。マップの公開と取得については、使っている CI サービスのガイドを参照してください。
 
 - [GitLab CI](gitlab-ci.md)
 - [GitHub Actions](github-actions.md)
+- [CircleCI](circleci.md)
 
 ## 追跡の仕組みと制限
 
