@@ -57,7 +57,12 @@ jobs:
       - run: bundle install
       - run:
           name: Write the base commit for the cache key
-          command: git merge-base origin/main HEAD > rails-tia-commit
+          command: |
+            if [ -n "$CIRCLE_PULL_REQUEST" ]; then
+              git merge-base origin/main HEAD > rails-tia-commit
+            else
+              echo "no pull request" > rails-tia-commit
+            fi
       - restore_cache:
           keys:
             - rails-tia-map-v1-main-{{ checksum "rails-tia-commit" }}-
@@ -86,7 +91,7 @@ workflows:
 
 The cache replaces `map fetch`, which this adapter does not support.
 
-`select` needs the history of the pull request and the target branch. The `checkout` step provides it by default. A shallow checkout, for example from an orb, makes `select` fail if Git cannot find the commit where the pull request branched.
+`select` needs the history of the pull request and the target branch. The `checkout` step provides it by default. A shallow checkout, for example from an orb, makes the job fail if Git cannot find the commit where the pull request branched. A branch without a pull request does not need that commit, because it runs the full suite. It may not even share history with the target branch, as is common for `gh-pages`.
 
 `retention` deletes maps once they are too old to use. Keep it in line with [`map.max_age_days`](configuration.md#dependency-map), which is 3 by default. It applies to every cache that the job saves, so save your gem cache in another job.
 
@@ -197,7 +202,12 @@ select:
     - run: bundle install
     - run:
         name: Write the base commit for the cache key
-        command: git merge-base origin/main HEAD > rails-tia-commit
+        command: |
+          if [ -n "$CIRCLE_PULL_REQUEST" ]; then
+            git merge-base origin/main HEAD > rails-tia-commit
+          else
+            echo "no pull request" > rails-tia-commit
+          fi
     - restore_cache:
         keys:
           - rails-tia-map-v1-main-{{ checksum "rails-tia-commit" }}-

@@ -57,7 +57,12 @@ jobs:
       - run: bundle install
       - run:
           name: Write the base commit for the cache key
-          command: git merge-base origin/main HEAD > rails-tia-commit
+          command: |
+            if [ -n "$CIRCLE_PULL_REQUEST" ]; then
+              git merge-base origin/main HEAD > rails-tia-commit
+            else
+              echo "no pull request" > rails-tia-commit
+            fi
       - restore_cache:
           keys:
             - rails-tia-map-v1-main-{{ checksum "rails-tia-commit" }}-
@@ -86,7 +91,7 @@ workflows:
 
 このアダプターは `map fetch` に対応していません。キャッシュがその代わりになります。
 
-`select` には、プルリクエストとターゲットブランチの履歴が必要です。`checkout` のステップは、デフォルトでこの履歴を取得します。orb などで shallow clone を使っていて、プルリクエストの分岐元のコミットを Git が見つけられない場合、`select` は失敗します。
+`select` には、プルリクエストとターゲットブランチの履歴が必要です。`checkout` のステップは、デフォルトでこの履歴を取得します。orb などで shallow clone を使っていて、プルリクエストの分岐元のコミットを Git が見つけられない場合、ジョブは失敗します。プルリクエストのないブランチではスイート全体を実行するため、このコミットは要りません。`gh-pages` のように、ターゲットブランチと履歴を共有していないこともあります。
 
 `retention` は、古くなって使えないマップを削除します。[`map.max_age_days`](configuration.md#依存関係マップ)（デフォルトは 3）に合わせてください。この設定は、そのジョブが保存するすべてのキャッシュに適用されるため、gem のキャッシュは別のジョブで保存してください。
 
@@ -197,7 +202,12 @@ select:
     - run: bundle install
     - run:
         name: Write the base commit for the cache key
-        command: git merge-base origin/main HEAD > rails-tia-commit
+        command: |
+          if [ -n "$CIRCLE_PULL_REQUEST" ]; then
+            git merge-base origin/main HEAD > rails-tia-commit
+          else
+            echo "no pull request" > rails-tia-commit
+          fi
     - restore_cache:
         keys:
           - rails-tia-map-v1-main-{{ checksum "rails-tia-commit" }}-
