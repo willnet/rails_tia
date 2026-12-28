@@ -52,7 +52,7 @@ Any matching rule makes `select` print `full_run_token`.
 
 Each list must contain only non-empty strings.
 
-With the GitHub Actions adapter, `full_run.paths` and `full_run.max_changed_files` also cover files that differ between the map commit and the pull request's baseline. If the baseline has a file that the map commit lacks, the full suite runs unless the file matches `spec_glob` or [`unrelated_paths`](#changed-files-without-tests). See [Spec selection and full-run fallback](design.md#spec-selection-and-full-run-fallback) for the reason.
+With the GitHub Actions and GitLab adapters, `full_run.paths` and `full_run.max_changed_files` also cover files that differ between the map commit and the baseline of the pull or merge request. If the baseline has a file that the map commit lacks, the full suite runs unless the file matches `spec_glob` or [`unrelated_paths`](#changed-files-without-tests). See [Spec selection and full-run fallback](design.md#spec-selection-and-full-run-fallback) for the reason.
 
 Title tokens apply until the title changes. Commit tokens apply only to pipelines for that commit. After a title or label change, CI may need a new pipeline to pick it up. See the [GitLab CI](gitlab-ci.md#merge-request-job) and [GitHub Actions](github-actions.md#rspec-workflow) guides.
 
