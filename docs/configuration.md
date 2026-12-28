@@ -47,14 +47,14 @@ Any matching rule makes `select` print `full_run_token`.
 | `full_run.paths` | `[]` | A changed path matches any listed glob and no `full_run.exclude_paths` glob. Use project-relative paths such as `Gemfile.lock` or `config/**/*` for files at any depth under `config/`. |
 | `full_run.exclude_paths` | `[]` | None. A changed path matching any listed glob does not trigger `full_run.paths`, for example `config/locales/**/*` under `config/**/*`. Other rules still apply. |
 | `full_run.max_changed_files` | `300` | The number of changed files exceeds this limit. Set to `null` to disable the limit. |
-| `full_run.labels` | `[]` | Any listed string exactly matches a merge or pull request label. |
-| `full_run.tokens` | `[]` | The merge or pull request title or the commit message contains any listed string, for example `'[run all tests]'`. The Git adapter has no title and checks only the commit message. The former name `commit_message_tokens` is rejected. |
+| `full_run.labels` | `[]` | Any listed string exactly matches a merge or pull request label. The CircleCI adapter cannot read labels. |
+| `full_run.tokens` | `[]` | The merge or pull request title or the commit message contains any listed string, for example `'[run all tests]'`. The Git and CircleCI adapters have no title and check only the commit message. The former name `commit_message_tokens` is rejected. |
 
 Each list must contain only non-empty strings.
 
-With the GitHub Actions adapter, `full_run.paths` and `full_run.max_changed_files` also cover files that differ between the map commit and the pull request's baseline. If the baseline has a file that the map commit lacks, the full suite runs unless the file matches `spec_glob` or [`unrelated_paths`](#changed-files-without-tests). See [Spec selection and full-run fallback](design.md#spec-selection-and-full-run-fallback) for the reason.
+With the GitHub Actions and CircleCI adapters, `full_run.paths` and `full_run.max_changed_files` also cover files that differ between the map commit and the pull request's baseline. If the baseline has a file that the map commit lacks, the full suite runs unless the file matches `spec_glob` or [`unrelated_paths`](#changed-files-without-tests). See [Spec selection and full-run fallback](design.md#spec-selection-and-full-run-fallback) for the reason.
 
-Title tokens apply until the title changes. Commit tokens apply only to pipelines for that commit. After a title or label change, CI may need a new pipeline to pick it up. See the [GitLab CI](gitlab-ci.md#merge-request-job) and [GitHub Actions](github-actions.md#rspec-workflow) guides.
+Title tokens apply until the title changes. Commit tokens apply only to pipelines for that commit. After a title or label change, CI may need a new pipeline to pick it up. See the [GitLab CI](gitlab-ci.md#merge-request-job), [GitHub Actions](github-actions.md#rspec-workflow), and [CircleCI](circleci.md#which-pipelines-select-specs) guides.
 
 Excluding a file from `full_run.paths` leaves the map and static rules to select its tests. Ruby coverage cannot see locale YAML read as data. To run request specs when a locale changes, exclude `config/locales/**/*` from the preset's `config/**/*` rule using `full_run.exclude_paths`, then append this rule to `static_mapping`.
 
@@ -139,7 +139,7 @@ Rubydex resolves indexed namespaces and ancestors, including inherited constants
 
 ## CI adapters
 
-`ci.adapter` accepts `auto` (default), `gitlab`, `github_actions`, or `git`. Automatic selection uses GitLab in GitLab CI and falls back to Git in a Git checkout. Choose `github_actions` explicitly to fetch workflow artifacts. The Git adapter reads a locally generated or copied map.
+`ci.adapter` accepts `auto` (default), `gitlab`, `github_actions`, `circleci`, or `git`. Automatic selection uses GitLab in GitLab CI and falls back to Git in a Git checkout. Choose `github_actions` explicitly to fetch workflow artifacts, or `circleci` to use a map from the CircleCI cache. The Git adapter reads a locally generated or copied map.
 
 ### GitLab
 
@@ -164,3 +164,11 @@ Use a relative artifact path. A leading `./` is ignored. Interior `.` or `..` se
 | `ci.github_actions.map_workflow` | `null` | Workflow filename (for example, `rspec.yml`) or numeric ID. Required for fetching. |
 | `ci.github_actions.map_event` | `push` | Event that produces the map. Use `push` or `schedule`. |
 | `ci.github_actions.map_artifact_name` | `rails-tia-map` | Exact name of the artifact containing the single merged `.json` or `.json.gz` map. |
+
+### CircleCI
+
+The workflow restores the map from the CircleCI cache, so there is no `map fetch`. See the [CircleCI guide](circleci.md) for the workflow and for [which pipelines select specs](circleci.md#which-pipelines-select-specs).
+
+| Key | Default | Purpose |
+| --- | --- | --- |
+| `ci.circleci.base_branch` | `main` | Branch that pull requests target. The changed files start where the pull request branched from it, and its own pipelines run the full suite. See the guide if [pull requests also target other branches](circleci.md#pull-requests-into-other-branches). |

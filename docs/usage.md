@@ -179,7 +179,7 @@ bundle exec rails-tia select --changed-files-from changed-files.txt
 
 Use `--base REV` to compare a commit directly with the checkout (`git diff REV HEAD`). Any local revision works, including a tag or `HEAD~3`. If a full SHA is missing, rails_tia fetches it from `origin`, preserving shallow clones. This comparison needs no common ancestor. Choose either `--base` or `--changed-files-from` per invocation.
 
-For applications in a repository subdirectory, `--base` and the GitLab adapter restrict the diff to the project root (the working directory or `--root`) and return paths relative to it. The GitHub Actions adapter also returns changes outside the project root, with paths from the top of the repository.
+For applications in a repository subdirectory, `--base` and the GitLab adapter restrict the diff to the project root (the working directory or `--root`) and return paths relative to it. The GitHub Actions and CircleCI adapters also return changes outside the project root, with paths from the top of the repository.
 
 ### Test files missing from the map
 
@@ -195,10 +195,11 @@ A map collected from part of the suite, for example on your machine, selects eve
 
 ## CI integration
 
-GitLab selects tests on `merge_request_event` and GitHub Actions on `pull_request`. Other events run the full suite. The Git adapter, `--changed-files-from`, and `--base` select tests regardless of event. For map publishing and retrieval, see the guide for your CI service.
+GitLab selects tests on `merge_request_event`, GitHub Actions on `pull_request`, and CircleCI on branches [with a pull request](circleci.md#which-pipelines-select-specs). Other events run the full suite. The Git adapter, `--changed-files-from`, and `--base` select tests regardless of event. For map publishing and retrieval, see the guide for your CI service.
 
 - [GitLab CI](gitlab-ci.md)
 - [GitHub Actions](github-actions.md)
+- [CircleCI](circleci.md)
 
 ## Tracking and limitations
 

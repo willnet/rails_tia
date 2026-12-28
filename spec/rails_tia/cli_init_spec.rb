@@ -14,7 +14,7 @@ RSpec.describe 'init' do
       expect(config.full_run_token).to eq('spec')
       expect(config.app_dirs).to eq(%w[app lib])
       %w[Gemfile.lock .env .env.test config/initializers/auth.rb db/schema.rb app/views/shared/_menu.html.erb
-         spec/support/login.rb].each do |path|
+         spec/support/login.rb .circleci/config.yml].each do |path|
         expect(config.full_run_path?(path)).to be(true)
       end
       expect(config.full_run_path?('app/models/admin/user.rb')).to be(false)
@@ -38,7 +38,9 @@ RSpec.describe 'init' do
       expect(config.all_specs).to match_array(tests)
       expect(config.full_run_token).to eq('test/')
       %w[.rails_tia.yml .env .env.test test/test_helper.rb test/application_system_test_case.rb test/fixtures/users.yml
-         test/support/login.rb test/test_helpers/session_test_helper.rb].each { |path| expect(config.full_run_path?(path)).to be(true) }
+         test/support/login.rb test/test_helpers/session_test_helper.rb .circleci/config.yml].each do |path|
+        expect(config.full_run_path?(path)).to be(true)
+      end
       mapping = RailsTia::StaticMapping.new(config.static_mapping_rules, root: root)
       expect(mapping.specs_for('app/models/admin/user.rb')).to eq([model])
       expect(mapping.specs_for('app/controllers/admin/users_controller.rb')).to contain_exactly(controller, integration)

@@ -2,12 +2,14 @@ require 'rails_tia/ci/base'
 require 'rails_tia/ci/gitlab'
 require 'rails_tia/ci/git'
 require 'rails_tia/ci/github_actions'
+require 'rails_tia/ci/circleci'
 
 module RailsTia
   module Ci
     ADAPTERS = {
       'gitlab' => Gitlab,
       'github_actions' => GithubActions,
+      'circleci' => Circleci,
       'git' => Git,
     }.freeze
 

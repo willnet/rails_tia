@@ -11,7 +11,7 @@
 | `reason_code` | 全件実行では `not_merge_request`、`missing_map`、`incomplete_map`、`stale_map`、`label`、`title`、`commit_message`、`changed_file_limit`、`path`、`added_since_map`、`forced` のいずれか。それ以外は `null`。 |
 | `own_reason_code` | `RAILS_TIA_FORCE_FULL_RUN` を無視し、マージリクエストやプルリクエスト自身の変更だけで判定した場合の `reason_code`。その変更だけで一致するルールがなければ `null`。`reason_code` が `path` か `changed_file_limit` で、この値が `null` なら、マップのコミットと基点のコミットの間の変更がなければ、そのルールには一致しませんでした。`added_since_map` はその間の変更だけで決まるため、この値になることはありません。 |
 | `changed_file_count` | 変更ファイルの数。`changed_file_since_map_count` に数えるファイルは含みません。 |
-| `changed_file_since_map_count` | 上のほかに、マップのコミットと基点のコミットの間で違いのあるファイルの数。選択と全件実行ルールの対象になります。2 つのコミットを比べなかった場合は `null`。比べるのは GitHub Actions アダプターだけで、コミットが記録された使えるマップがある場合に限ります。全件実行で比較に失敗した場合も `null`。 |
+| `changed_file_since_map_count` | 上のほかに、マップのコミットと基点のコミットの間で違いのあるファイルの数。選択と全件実行ルールの対象になります。2 つのコミットを比べなかった場合は `null`。比べるのは GitHub Actions アダプターと CircleCI アダプターだけで、コミットが記録された使えるマップがある場合に限ります。全件実行で比較に失敗した場合も `null`。 |
 | `unmatched_file_count` | 予測でテストが見つからなかった変更ファイルの数。予測がない場合は `null`。[テストのない変更ファイル](configuration.md#テストのない変更ファイル)を参照してください。 |
 | `selected_spec_count` | 実行されるテストファイルの数。全件実行では、検出されたすべてのテストファイルを数えます。 |
 | `total_spec_count` | `spec_glob` に一致するテストファイルの数。 |
@@ -51,7 +51,7 @@ bundle exec rails-tia audit --selection-report tmp/rails_tia/reports/select-*.js
 | `unmapped_specs` | `spec_glob` に一致するテストファイルのうち、変更されたテストファイルを除いて、マップに含まれていないもの。`select_unmapped_specs` が `false` でない限り、予測にはすべて含まれます。マップがない場合や空の場合は `null`。 |
 | `added_failed_specs` | `added_failed_spec_count` で数えたテストファイル、または `null`。 |
 | `changed_files_source` | CI アダプターが変更ファイルを取得した場合は `ci`、`--changed-files-from` では `file`、`--base` では `base`。 |
-| `base_sha` | `changed_files` の起点になるコミット。`--base` では解決した完全な SHA、GitHub Actions アダプターではプルリクエストの基点。それ以外は `null`。 |
+| `base_sha` | `changed_files` の起点になるコミット。`--base` では解決した完全な SHA、GitHub Actions アダプターと CircleCI アダプターではプルリクエストの基点。それ以外は `null`。 |
 
 デフォルトの `--against selection` では、全件実行ではすべてのテストファイルを含む `selected_specs` と失敗を照合します。`prediction.specs` を監査するには `--against prediction` を使います。この比較には、記録された予測が必要です。
 
