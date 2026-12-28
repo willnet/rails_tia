@@ -44,6 +44,7 @@ module RailsTia
     def matched_rule(context)
       not_merge_request(context) ||
         missing_map ||
+        incomplete_map ||
         stale_map ||
         matched_label(context) ||
         matched_title(context) ||
@@ -60,9 +61,16 @@ module RailsTia
     end
 
     def missing_map
-      return nil unless @map.nil? || @map.empty?
+      # A run that failed before any test leaves an empty map, which incomplete_map reports.
+      return nil unless @map.nil? || (@map.complete? && @map.empty?)
 
       ['missing_map', 'No coverage map available']
+    end
+
+    def incomplete_map
+      return nil if @map.complete?
+
+      ['incomplete_map', 'Coverage map is incomplete because its test run was interrupted or its collection failed']
     end
 
     def stale_map

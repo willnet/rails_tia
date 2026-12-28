@@ -464,12 +464,14 @@ RSpec.describe 'CI run reports' do
     expect(complete.fetch('validation_errors').join).to include('no file attribute')
   end
 
-  it 'keeps the worker measurements from failed tests and marks their map stale' do
+  it 'keeps the worker measurements from failed tests and records the failed specs in their map' do
     FileUtils.mkdir_p(File.join(@root, 'spec'))
     File.write(File.join(@root, 'spec/failing_spec.rb'), "RSpec.describe('failure') { it { expect(false).to be true } }")
     expect(run_formatter.last.exitstatus).to eq(1)
-    expect(records('map_worker').values.first).to include('failed' => true, 'example_count' => 1)
+    expect(records('map_worker').values.first).to include(
+      'failed' => true, 'complete' => true, 'failed_spec_count' => 1, 'example_count' => 1,
+    )
     map = RailsTia::Map.load(Dir.glob(File.join(@root, 'tmp/rails_tia/fragments/*')).fetch(0))
-    expect(map).to be_stale(max_age_days: 3)
+    expect(map.failed_specs).to contain_exactly('spec/failing_spec.rb')
   end
 end

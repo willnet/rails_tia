@@ -142,7 +142,7 @@ module RailsTia
           'added_files_since_map' => context.added_files_since_map,
           'selected_specs' => result.specs,
           'forced' => result.forced?, 'matches' => result.matches, 'unmatched_files' => result.unmatched_files,
-          'unmapped_specs' => metrics.unmapped_specs,
+          'unmapped_specs' => metrics.unmapped_specs, 'added_failed_specs' => result.added_failed_specs,
           'prediction' => prediction, 'prediction_error' => result.prediction_error,
           'changed_files_source' => source, 'base_sha' => context.base_sha,
         )
@@ -236,9 +236,14 @@ module RailsTia
         map = Map.merge_files(fragments, **validation)
         map.dump(path)
       end
-      warn format('[rails_tia] Merged %d fragments -> %s (%d specs / %d sources)',
-                  fragments.size, path, map.specs.size, map.sources.size)
+      warn format('[rails_tia] Merged %d fragments -> %s (%s)', fragments.size, path, map_contents(map))
       0
+    end
+
+    def map_contents(map)
+      contents = "#{map.specs.size} specs / #{map.sources.size} sources"
+      contents += " / #{map.failed_specs.size} specs failed" if map.failed_specs.any?
+      map.complete? ? contents : "#{contents} / incomplete"
     end
 
     def audit
@@ -378,11 +383,11 @@ module RailsTia
 
       map = Map.load(config.map_path)
       stale = map.stale?(max_age_days: config.map_max_age_days)
-      detail = "#{map.specs.size} specs / #{map.sources.size} sources / generated #{map.generated_at&.utc&.iso8601 || 'unknown'}"
+      detail = "#{map_contents(map)} / generated #{map.generated_at&.utc&.iso8601 || 'unknown'}"
       detail += ' (stale)' if stale
       unmapped = map.empty? ? [] : map.unmapped_specs(config.all_specs)
       detail += " / #{unmapped.size} discovered specs not in the map: #{Fallback.sample(unmapped)}" if unmapped.any?
-      [!stale, detail]
+      [map.complete? && !stale, detail]
     rescue Map::FormatError => e
       [false, e.message]
     end

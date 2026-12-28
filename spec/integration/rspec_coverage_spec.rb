@@ -40,7 +40,7 @@ RSpec.describe 'RSpec map collection with existing coverage' do
     RailsTia::Map.load(File.join(@root, 'map.json.gz')).specs_for('value.rb')
   end
 
-  it 'warns and saves a stale map on index failure, and skips loading the index when disabled' do
+  it 'warns and saves an incomplete map on index failure, and skips loading the index when disabled' do
     File.write(File.join(@root, 'rubydex.rb'), "raise LoadError, 'cannot load rubydex'")
     setup = "$LOAD_PATH.unshift(__dir__)\nmodule Rails; end"
     config_path = File.join(@root, '.rails_tia.yml')
@@ -49,13 +49,13 @@ RSpec.describe 'RSpec map collection with existing coverage' do
     output, status = run_specs(setup)
     expect(status).to be_success, output
     expect(output).to include('cannot load rubydex', 'full run')
-    expect(RailsTia::Map.load(map_path).stale?(max_age_days: 1)).to be(true)
+    expect(RailsTia::Map.load(map_path)).not_to be_complete
 
     File.open(config_path, 'a') { |f| f.puts '  constant_reads: false' }
     output, status = run_specs(setup)
     expect(status).to be_success, output
     expect(output).not_to include('cannot load rubydex')
-    expect(RailsTia::Map.load(map_path).stale?(max_age_days: 1)).to be(false)
+    expect(RailsTia::Map.load(map_path)).to be_complete
   end
 
   it 'falls back to the full suite when the default allocation tracker is unavailable', if: RUBY_ENGINE == 'ruby' do
@@ -69,7 +69,7 @@ RSpec.describe 'RSpec map collection with existing coverage' do
     output, status = run_specs(setup)
     expect(status).to be_success, output
     expect(output).to include('allocation extension missing', 'full run')
-    expect(RailsTia::Map.load(map_path).stale?(max_age_days: 1)).to be(true)
+    expect(RailsTia::Map.load(map_path)).not_to be_complete
 
     File.write(File.join(@root, '.rails_tia.yml'), "rails:\n  object_allocations: 'true'\n")
     output, status = run_specs(setup)

@@ -60,13 +60,17 @@ module RailsTia
       @example_count += 1
     end
 
-    def save(failed, described_class: false, **runner)
-      if failed
-        @map.mark_stale!
-        warn '[rails_tia] Test run failed; saving the generated map as stale'
+    def save(complete:, failed_specs: [], described_class: false, **runner)
+      @map.mark_failed(failed_specs)
+      if !complete
+        @map.mark_incomplete!
+        warn '[rails_tia] Test run failed or was interrupted; saving the generated map as incomplete'
+      elsif failed_specs.any?
+        warn "[rails_tia] Tests failed in #{failed_specs.size} #{failed_specs.size == 1 ? 'spec' : 'specs'}, which every " \
+             "selection with this map will include: #{Fallback.sample(failed_specs)}"
       end
       if @report
-        save_fragment_with_report(failed, runner, described_class)
+        save_fragment_with_report(!complete || failed_specs.any?, runner, described_class)
       else
         @map.dump(fragment_path)
       end
@@ -111,7 +115,8 @@ module RailsTia
         {
           fragment_id: Digest::SHA256.hexdigest(json), fragment_bytes: File.size(path),
           spec_count: @map.specs.size, example_count: @example_count, coverage_calls: @coverage_calls,
-          suite_seconds: suite_seconds, failed: !!failed,
+          suite_seconds: suite_seconds, failed: failed,
+          complete: @map.complete?, failed_spec_count: @map.failed_specs.size,
           ruby_version: RUBY_VERSION, **runner,
           rails_version: Gem.loaded_specs['railties']&.version&.to_s,
           tracking: @tracking.merge(described_class: described_class),
@@ -125,8 +130,8 @@ module RailsTia
 
       @report.measure(:constant_index) { ConstantReads.new(@config) }
     rescue LoadError, StandardError => e
-      warn "[rails_tia] Cannot index constant reads: #{e.class}: #{e.message}; marking the map stale for a full run"
-      @map.mark_stale!
+      warn "[rails_tia] Cannot index constant reads: #{e.class}: #{e.message}; marking the map incomplete for a full run"
+      @map.mark_incomplete!
       nil
     end
 
@@ -139,8 +144,8 @@ module RailsTia
       message = "Cannot load object allocation tracking: #{e.message}"
       raise Error, message if @config.object_allocations_required?
 
-      warn "[rails_tia] #{message}; marking the map stale for a full run"
-      @map.mark_stale!
+      warn "[rails_tia] #{message}; marking the map incomplete for a full run"
+      @map.mark_incomplete!
       nil
     end
 

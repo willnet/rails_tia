@@ -36,7 +36,7 @@ map:
 | --- | --- | --- |
 | `map.fragment_dir` | `tmp/rails_tia/fragments` | Directory where workers write fragments and `map merge` reads them. Start each collection with an empty directory. |
 | `map.path` | `tmp/rails_tia/map.json.gz` | Merged map written by `map merge` or `map fetch` and read by `select`. |
-| `map.max_age_days` | `3` | Maximum map age in days. A missing, empty, or stale map triggers a full run at selection. |
+| `map.max_age_days` | `3` | Maximum map age in days. A missing, empty, incomplete, or stale map triggers a full run at selection. |
 
 ## Full-run rules
 
@@ -67,7 +67,7 @@ Set the environment variable `RAILS_TIA_FORCE_FULL_RUN` to `1` or `true` to forc
 
 `reason_code` reports the first matching condition in this order.
 
-1. Pipeline and map availability — `not_merge_request`, `missing_map`, `stale_map`.
+1. Pipeline and map availability — `not_merge_request`, `missing_map`, `incomplete_map`, `stale_map`.
 2. Request metadata — `label`, `title`, `commit_message`.
 3. Changed files — `changed_file_limit`, `path`, `added_since_map`.
 4. Environment override — `forced`.
@@ -125,7 +125,7 @@ Regenerate the map to record allocations. Creating an ordinary Ruby object or St
 
 Construction alone counts, so a shared mixin can gain many consumers. Suite-hook allocations apply to every test. Join background work before the test finishes because allocations belong to the active test or hook. For reused boot-time instances or other storage types, such as Hash subclasses, use static mappings for known consumers.
 
-If the extension fails to load in auto mode on CRuby, map generation warns and marks the map stale for a full run. The legacy `rails.form_allocations` key is accepted with a deprecation warning when `rails.object_allocations` is omitted.
+If the extension fails to load in auto mode on CRuby, map generation warns and marks the map incomplete for a full run. The legacy `rails.form_allocations` key is accepted with a deprecation warning when `rails.object_allocations` is omitted.
 
 ### Constant reads
 
@@ -135,7 +135,7 @@ A change to a constant can select tests that executed a method reading it, even 
 
 Attribution requires a line count to advance. A preloaded single-line method (including an endless definition) can run without advancing its counters. Conversely, entering a method can record a dependency even if its constant read was skipped.
 
-Rubydex resolves indexed namespaces and ancestors, including inherited constants. Dynamic lookups such as `const_get`, runtime replacements, unindexed ancestors, and values copied into constants during boot can need static rules. The collector skips class and module declarations, files added after startup, and syntax the parser cannot index. If Rubydex fails to load or build the index, collection warns and marks the fragment stale. Successful builds record `timings_seconds.constant_index` in worker reports.
+Rubydex resolves indexed namespaces and ancestors, including inherited constants. Dynamic lookups such as `const_get`, runtime replacements, unindexed ancestors, and values copied into constants during boot can need static rules. The collector skips class and module declarations, files added after startup, and syntax the parser cannot index. If Rubydex fails to load or build the index, collection warns and marks the fragment incomplete. Successful builds record `timings_seconds.constant_index` in worker reports.
 
 ## CI adapters
 

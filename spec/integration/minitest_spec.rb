@@ -38,7 +38,7 @@ RSpec.describe 'Minitest map collection' do
         expect(report).to include('spec_count' => 3, 'example_count' => 4, 'failed' => false)
         expect(report['timings_seconds']['coverage']).to be_positive
         map = fragment(app)
-        expect(map.stale?(max_age_days: 1)).to be(false)
+        expect(map).to be_complete
         expect(map.run_id).to eq('1201')
         consumers = %w[test/account_test.rb test/shared_test.rb]
         expect(map.specs.to_a.sort).to eq(consumers + ['test/unrelated_test.rb'])
@@ -128,7 +128,7 @@ RSpec.describe 'Minitest map collection' do
       output, status = run_tests(app)
       expect(status).not_to be_success
       expect(output).to include('boot error')
-      expect(fragment(app).stale?(max_age_days: 1)).to be(true)
+      expect(fragment(app)).not_to be_complete
     end
   end
 
@@ -144,7 +144,7 @@ RSpec.describe 'Minitest map collection' do
         expect(status).not_to be_success
         expect(output.scan(message).size).to eq(1), output
         expect(output).not_to include('Running 4 tests')
-        expect(fragment(app).stale?(max_age_days: 1)).to be(true)
+        expect(fragment(app)).not_to be_complete
       end
     end
   end
@@ -157,18 +157,18 @@ RSpec.describe 'Minitest map collection' do
         output, status = run_tests(app, parallel: parallel, requires: [setup])
         expect(status).to be_success, output
         map = fragment(app)
-        expect(map.stale?(max_age_days: 1)).to be(false)
+        expect(map).to be_complete
         expect(map.specs_for('app/models/account.rb')).to contain_exactly('test/account_test.rb')
       end
     end
   end
 
-  it 'rejects thread-parallel collection and leaves a stale fragment' do
+  it 'rejects thread-parallel collection and leaves an incomplete fragment' do
     with_app do |app|
       output, status = run_tests(app, parallel: 'threads')
       expect(status).not_to be_success
       expect(output).to include('does not support thread-parallel tests')
-      expect(fragment(app).stale?(max_age_days: 1)).to be(true)
+      expect(fragment(app)).not_to be_complete
     end
   end
 
@@ -231,7 +231,7 @@ RSpec.describe 'Minitest map collection' do
       output, status = run_tests(app)
       expect(status).not_to be_success
       expect(output).to include('Coverage restarted'), output
-      expect(fragment(app).stale?(max_age_days: 1)).to be(true)
+      expect(fragment(app)).not_to be_complete
     end
   end
 
@@ -284,7 +284,7 @@ RSpec.describe 'Minitest map collection' do
       output, status = run_tests(app, parallel: 'processes')
       expect(status).not_to be_success
       expect(output).to include('expected 2 worker maps, received 1'), output
-      expect(fragment(app).stale?(max_age_days: 1)).to be(true)
+      expect(fragment(app)).not_to be_complete
     end
   end
 end

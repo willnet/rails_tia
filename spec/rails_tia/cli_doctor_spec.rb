@@ -61,6 +61,19 @@ RSpec.describe 'doctor' do
     expect(doctor.last).not_to include('not in the map')
   end
 
+  it 'fails for an incomplete map and only mentions failed specs in a complete one' do
+    map = RailsTia::Map.new(generated_at: Time.now).add('spec/a_spec.rb', ['lib/a.rb']).mark_failed(['spec/a_spec.rb'])
+    map.dump(@config.map_path)
+    status, output = doctor
+    expect(status).to eq(0)
+    expect(output).to match(%r{^ok\s+Coverage map\s+1 specs / 1 sources / 1 specs failed / generated })
+
+    map.mark_incomplete!.dump(@config.map_path)
+    status, output = doctor
+    expect(status).to eq(1)
+    expect(output).to match(%r{^NG\s+Coverage map\s+.* / incomplete / generated })
+  end
+
   it 'reports a corrupt map and continues with the remaining checks' do
     FileUtils.mkdir_p(File.dirname(@config.map_path))
     File.write(@config.map_path, 'broken JSON')

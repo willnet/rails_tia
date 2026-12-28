@@ -12,7 +12,7 @@ rails_tia helps Rails projects run fewer tests on pull and merge requests. A ful
 | --- | --- |
 | A pricing service changes | Every test file that exercised the service during map collection. That can include a checkout request spec as well as the service's own spec. |
 | A new model is added | The Rails preset uses a naming rule to select its model spec or test if it exists, even before the next map is generated. Changed test files also select themselves. |
-| `Gemfile.lock` changes | The full suite. The preset treats dependency changes as suite-wide. A missing or stale map also triggers a full run. |
+| `Gemfile.lock` changes | The full suite. The preset treats dependency changes as suite-wide. A missing, incomplete, or stale map also triggers a full run. |
 
 The map uses Ruby line coverage and Rails events, so it can also record model dependencies from ActiveRecord queries and template dependencies from ActionView renders. For files Ruby reads as data or templates hidden by caching, you can add a static mapping or a full-run rule. See the [configuration reference](docs/configuration.md).
 

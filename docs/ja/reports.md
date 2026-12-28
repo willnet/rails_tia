@@ -8,7 +8,7 @@
 | --- | --- |
 | `full_run` | `select` が `full_run_token` を出力したかどうか。 |
 | `reason` | スイート全体を実行する理由。テストを選択した場合は `null`。 |
-| `reason_code` | 全件実行では `not_merge_request`、`missing_map`、`stale_map`、`label`、`title`、`commit_message`、`changed_file_limit`、`path`、`added_since_map`、`forced` のいずれか。それ以外は `null`。 |
+| `reason_code` | 全件実行では `not_merge_request`、`missing_map`、`incomplete_map`、`stale_map`、`label`、`title`、`commit_message`、`changed_file_limit`、`path`、`added_since_map`、`forced` のいずれか。それ以外は `null`。 |
 | `own_reason_code` | `RAILS_TIA_FORCE_FULL_RUN` を無視し、マージリクエストやプルリクエスト自身の変更だけで判定した場合の `reason_code`。その変更だけで一致するルールがなければ `null`。`reason_code` が `path` か `changed_file_limit` で、この値が `null` なら、マップのコミットと基点のコミットの間の変更がなければ、そのルールには一致しませんでした。`added_since_map` はその間の変更だけで決まるため、この値になることはありません。 |
 | `changed_file_count` | 変更ファイルの数。`changed_file_since_map_count` に数えるファイルは含みません。 |
 | `changed_file_since_map_count` | 上のほかに、マップのコミットと基点のコミットの間で違いのあるファイルの数。選択と全件実行ルールの対象になります。2 つのコミットを比べなかった場合は `null`。比べるのは GitHub Actions アダプターだけで、コミットが記録された使えるマップがある場合に限ります。全件実行で比較に失敗した場合も `null`。 |
@@ -17,6 +17,7 @@
 | `total_spec_count` | `spec_glob` に一致するテストファイルの数。 |
 | `unmapped_spec_count` | `spec_glob` に一致するテストファイルのうち、変更されたテストファイルを除いて、マップに含まれていないものの数。マップがない場合や空の場合は `null`。 |
 | `added_unmapped_spec_count` | マップにないという理由だけで予測に含めたテストファイルの数。予測がない場合は `null`。`select_unmapped_specs` が `false` の場合は `0`。 |
+| `added_failed_spec_count` | [マップの生成時に失敗した](usage.md#失敗した実行と中断した実行)という理由だけで予測に含めたテストファイルの数。予測がない場合は `null`。 |
 | `spec_ratio` | `selected_spec_count` を `total_spec_count` で割った値。 |
 | `map_id` | 圧縮前のマップの JSON の SHA-256 ダイジェスト。[実行履歴](#実行履歴)では、マージ済みのマップをこの ID で保存します。 |
 | `map_commit_sha` | マップの生成に使ったコミット。生成時に CI の外だった場合は `null`。 |
@@ -43,11 +44,12 @@ bundle exec rails-tia audit --selection-report tmp/rails_tia/reports/select-*.js
 | `changed_files_since_map` | `changed_file_since_map_count` に数えたファイル。または `null`。 |
 | `added_files_since_map` | 基点のコミットにあり、マップのコミットにないファイル。`changed_files` に含まれるものも載せます。`changed_files_since_map` が `null` の場合は `null`。 |
 | `forced` | `RAILS_TIA_FORCE_FULL_RUN`（`1` または `true`）で全件実行を強制したかどうか。他のルールにも一致した場合、`reason_code` にはそのルールが入ります。 |
-| `prediction` | 全件実行ルールを無視した場合にマップが選択するテスト。`specs`、`spec_count`、`spec_ratio` と、`--junit-dir` を指定した場合は `time_ratio` を含みます。テストを選択した場合は `selected_specs` と一致します。マップがない場合、stale な場合、マージリクエストの外の場合、計算に失敗した場合は `null` です。 |
+| `prediction` | 全件実行ルールを無視した場合にマップが選択するテスト。`specs`、`spec_count`、`spec_ratio` と、`--junit-dir` を指定した場合は `time_ratio` を含みます。テストを選択した場合は `selected_specs` と一致します。マップがない場合、不完全または stale な場合、マージリクエストの外の場合、計算に失敗した場合は `null` です。 |
 | `prediction_error` | 全件実行で、予測の計算か、そのためのマップのコミットと基点のコミットの比較に失敗した理由。それ以外は `null`。全件実行はそのまま続きます。 |
 | `matches` | `changed_files_since_map` を含む変更ファイルごとに、予測のスペックのうちいくつがマップ、静的マッピング、ファイル自体から来たか。`prediction` がある場合に含まれます。 |
 | `unmatched_files` | `changed_files` のうち、予測でテストが見つからなかったファイル。テストファイル、`full_run.paths`、`unrelated_paths` は除きます。予測がない場合は `null`。 |
 | `unmapped_specs` | `spec_glob` に一致するテストファイルのうち、変更されたテストファイルを除いて、マップに含まれていないもの。`select_unmapped_specs` が `false` でない限り、予測にはすべて含まれます。マップがない場合や空の場合は `null`。 |
+| `added_failed_specs` | `added_failed_spec_count` で数えたテストファイル、または `null`。 |
 | `changed_files_source` | CI アダプターが変更ファイルを取得した場合は `ci`、`--changed-files-from` では `file`、`--base` では `base`。 |
 | `base_sha` | `changed_files` の起点になるコミット。`--base` では解決した完全な SHA、GitHub Actions アダプターではプルリクエストの基点。それ以外は `null`。 |
 

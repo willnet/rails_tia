@@ -92,12 +92,6 @@ RSpec.describe 'Fetching formatter fragments from GitLab' do
         merge_log, status = Open3.capture2e(merge_env, RbConfig.ruby, '-I', lib,
                                             File.expand_path('../../../exe/rails-tia', __dir__), 'map', 'merge',
                                             '--output', 'tmp/rails_tia/node-map.json.gz', chdir: root)
-        if fail_one
-          expect(status.exitstatus).to eq(1)
-          expect(merge_log).to include('stale map fragment')
-          expect(File.exist?(File.join(root, 'tmp/rails_tia/node-map.json.gz'))).to be(false)
-          next
-        end
         expect(status).to be_success, merge_log
 
         config = RailsTia::Configuration.load(root: root)
@@ -117,6 +111,7 @@ RSpec.describe 'Fetching formatter fragments from GitLab' do
         expect { saved = adapter.fetch_map_fragments(dest) }.to output(/Map source pipeline: 100/).to_stderr
         map = RailsTia::Map.load(saved.fetch(0))
         expect(map.commit_sha).to eq('node-sha')
+        expect(map.failed_specs.to_a).to eq(fail_one ? ['spec/b_spec.rb'] : [])
         expect(map.specs_for('lib/value.rb')).to contain_exactly('spec/a_spec.rb', 'spec/b_spec.rb')
       end
     end

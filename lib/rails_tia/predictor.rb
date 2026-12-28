@@ -1,24 +1,26 @@
 module RailsTia
   # Select spec files affected by a list of changed files.
   #
-  # Take the union of four sources:
+  # Take the union of five sources:
   #   1. Reverse lookup in the coverage map (primary).
   #   2. Static mappings for new files, templates, and missed classes without executable bodies.
   #   3. Changed spec files themselves.
   #   4. Specs that the map does not list, whose dependencies are unknown.
+  #   5. Specs that failed while the map was generated, whose dependencies are only partly known.
   #
   # A full-run rule replaces the selection with every spec. When the map is usable, the prediction is still
   # computed and returned separately so a full run can be audited against what the map would have selected.
   class Predictor
     Result = Struct.new(:full_run, :reason, :reason_code, :own_reason_code, :forced, :matches, :specs, :sources,
                         :sources_since_map,
-                        :prediction, :prediction_error, :unmatched_files, :added_unmapped_specs, keyword_init: true) do
+                        :prediction, :prediction_error, :unmatched_files, :added_unmapped_specs, :added_failed_specs,
+                        keyword_init: true) do
       def full_run? = !!full_run
       def forced? = !!forced
     end
 
     # Without a merge request diff or a usable map, a prediction has no meaning.
-    UNPREDICTABLE_REASONS = %w(not_merge_request missing_map stale_map).freeze
+    UNPREDICTABLE_REASONS = %w(not_merge_request missing_map incomplete_map stale_map).freeze
 
     def initialize(config:, map:)
       @config = config
@@ -80,8 +82,10 @@ module RailsTia
 
       specs = exists.filter_map { |spec, present| spec if present }
       added = @config.select_unmapped_specs? ? @map.unmapped_specs(@config.all_specs) - specs : []
+      failed = @map.failed_specs.select { |spec| exists[spec] } - specs
       unmatched &= context.changed_files
-      { prediction: (specs + added).sort, matches: matches, unmatched_files: unmatched.sort, added_unmapped_specs: added }
+      { prediction: (specs + added + failed).sort, matches: matches, unmatched_files: unmatched.sort,
+        added_unmapped_specs: added, added_failed_specs: failed.sort }
     end
   end
 end

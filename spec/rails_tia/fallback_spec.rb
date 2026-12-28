@@ -28,10 +28,25 @@ RSpec.describe RailsTia::Fallback do
     expect(fallback.decision(context(merge_request: false))).to match(['not_merge_request', /Not a merge request pipeline/])
   end
 
-  it 'requests a full run when the map is missing' do
-    empty = described_class.new(config: config, map: RailsTia::Map.new(generated_at: Time.now))
+  it 'requests a full run when the map is missing or empty' do
+    [nil, RailsTia::Map.new(generated_at: Time.now)].each do |map|
+      expect(described_class.new(config: config, map: map).decision(context)).to match(['missing_map', /No coverage map available/])
+    end
+  end
 
-    expect(empty.decision(context)).to match(['missing_map', /No coverage map available/])
+  it 'requests a full run when the map is incomplete, whatever its age' do
+    [Time.now, Time.now - (10 * 24 * 60 * 60)].each do |time|
+      incomplete = RailsTia::Map.new(generated_at: time).add('spec/a_spec.rb', %w(app/x.rb)).mark_incomplete!
+
+      expect(described_class.new(config: config, map: incomplete).decision(context))
+        .to match(['incomplete_map', /Coverage map is incomplete/])
+    end
+  end
+
+  it 'reports a run that failed before any test as an incomplete map, not a missing one' do
+    empty = RailsTia::Map.new(generated_at: Time.now).mark_incomplete!
+
+    expect(described_class.new(config: config, map: empty).decision(context)).to match(['incomplete_map', /Coverage map is incomplete/])
   end
 
   it 'requests a full run when the map is stale' do

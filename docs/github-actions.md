@@ -99,11 +99,11 @@ If the map comes from another commit, `select` also covers the files that differ
 - If the base branch edited a file that specs read as data, such as a YAML list of classes to load, selection can miss a spec that gained a dependency through it. Coverage does not record such reads. Cover the file with a [static mapping](configuration.md#static-mappings) or a full-run path, which a pull request that edits the file needs as well.
 - `--changed-files-from` and `--base` skip this comparison.
 
-Selection falls back to the full suite if every map is missing, expired, or stale. Authentication errors, other API errors, and invalid maps fail the fetch step. See the [design notes](design.md#spec-selection-and-full-run-fallback) for the reasons.
+Selection falls back to the full suite if every map is missing, expired, incomplete, or stale. Authentication errors, other API errors, and invalid maps fail the fetch step. See the [design notes](design.md#spec-selection-and-full-run-fallback) for the reasons.
 
 Set up the workflow with these points in mind.
 
-- Upload the map only after the suite and `map merge` succeed, as in the examples in this guide. Do not add `if: always()` to the upload step.
+- Upload the map only after `map merge` succeeds. The examples in this guide also require the suite to pass. To use maps from runs with failing tests, see [below](#publish-a-map-when-tests-fail). Do not add `if: always()` to the upload step.
 - Use the artifact name only for these maps. `map fetch` reads the latest 100 artifacts with that name in the repository, so artifacts from pull requests would crowd out the maps.
 - Run `map fetch` and `select` in the same checkout. `map fetch` uses `GITHUB_TOKEN` to fetch the map commit with Git, which needs `contents: read` and Git 2.31 or later. In another checkout, `select` fetches the commit from `origin`, so a private repository needs Git credentials there.
 - To split the selected specs across parallel jobs, run both commands in one job and pass its output to the others. If each job fetched a map, they could use maps of different commits and split different selections.
@@ -170,3 +170,33 @@ map-merge:
 ```
 
 The merge job runs after every shard succeeds. `--expect-nodes` must list every `CI_NODE_INDEX` in the matrix, so update it when you change the shards. To run several processes per shard, for example with parallel_tests, give each process a distinct `TEST_ENV_NUMBER` and pass the process count to `--expect-processes`. Processes in different shards can share a `TEST_ENV_NUMBER`, because fragment names include a random part. If several matrices contribute fragments, give their nodes distinct values such as `unit-0` and `system-0`, and keep any numeric index your splitter needs in another variable. Only the final artifact uses the configured `map_artifact_name` and contains a single merged map.
+
+## Publish a map when tests fail
+
+A map stays usable when only some examples fail, because [every selection includes the spec files that failed](usage.md#failed-and-interrupted-runs). In the examples above, a failing test stops the job before the upload, and pull requests fall back to a map of a nearby commit. To publish the map anyway, replace the collection and upload steps of the `map` job. The job still fails.
+
+```yaml
+- name: Generate the map
+  run: |
+    bundle exec ruby -rbundler/setup -rrails_tia/boot -S rspec \
+      --require rails_tia/formatter --format RailsTia::Formatter
+- name: Merge the map
+  id: merge
+  if: ${{ !cancelled() }}
+  run: bundle exec rails-tia map merge
+- uses: actions/upload-artifact@v4
+  if: ${{ !cancelled() && steps.merge.outcome == 'success' }}
+  with:
+    name: rails-tia-map
+    path: tmp/rails_tia/map.json.gz
+    if-no-files-found: error
+    overwrite: true
+```
+
+With a matrix, make these changes instead.
+
+- Set `strategy.fail-fast: false` in `map-shard`. By default, GitHub cancels the other shards when one fails, and their fragments would be missing.
+- Add `if: ${{ !cancelled() }}` to the upload step of `map-shard`.
+- Add `if: ${{ !cancelled() && github.event_name == 'push' }}` to the `map-merge` job.
+
+`--expect-nodes` still fails the merge if a shard crashed before it wrote its fragment.

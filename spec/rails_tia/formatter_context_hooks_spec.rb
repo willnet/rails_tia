@@ -66,17 +66,17 @@ RSpec.describe 'Dependency attribution for context hooks' do
         %w(suite_before suite_after).each do |name|
           expect(map.specs_for("lib/#{name}.rb")).to contain_exactly('spec/a_spec.rb', 'spec/b_spec.rb')
         end
-        expect(map).not_to be_stale(max_age_days: 3)
+        expect(map).to be_complete
       end
     end
   end
 
   [:before, :after].each do |hook|
-    it "marks the incomplete map as stale when #{hook}(:context) fails" do
+    it "marks the map as incomplete when #{hook}(:context) fails" do
       project_run('defined', failure: hook) do |map, status, output|
         expect(status.success?).to be(false), output
-        expect(output).to include('saving the generated map as stale')
-        expect(map).to be_stale(max_age_days: 3)
+        expect(output).to include('saving the generated map as incomplete')
+        expect(map).not_to be_complete
         expect(map.specs_for('lib/a_before.rb')).to include('spec/a_spec.rb')
         expect(map.specs_for('lib/a_after.rb')).to include('spec/a_spec.rb')
       end

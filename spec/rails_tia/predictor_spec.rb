@@ -134,6 +134,37 @@ RSpec.describe RailsTia::Predictor do
     end
   end
 
+  describe 'specs that failed when the map was generated' do
+    def map_with_failures
+      fresh_map.add('spec/models/user_spec.rb', %w(app/models/user.rb))
+        .mark_failed(%w(spec/models/user_spec.rb spec/jobs/import_job_spec.rb spec/deleted_spec.rb))
+    end
+
+    it 'selects those that still exist for every change and reports those that nothing else selects' do
+      with_project(PROJECT_FILES) do |root|
+        unrelated = build(root, map_with_failures).call(context(%w(README.md)))
+        related = build(root, map_with_failures).call(context(%w(app/models/user.rb)))
+
+        failed = %w(spec/jobs/import_job_spec.rb spec/models/user_spec.rb)
+        expect(unrelated).not_to be_full_run
+        expect(unrelated.specs).to eq failed
+        expect(unrelated.added_failed_specs).to eq failed
+        expect(unrelated.unmatched_files).to eq %w(README.md)
+        expect(related.specs).to eq failed
+        expect(related.added_failed_specs).to eq %w(spec/jobs/import_job_spec.rb)
+      end
+    end
+
+    it 'includes them in the prediction for a full run' do
+      with_project(PROJECT_FILES) do |root|
+        forced = build(root, map_with_failures).call(context(%w(README.md), force_full_run: true))
+
+        expect(forced.prediction).to eq %w(spec/jobs/import_job_spec.rb spec/models/user_spec.rb)
+        expect(forced.added_failed_specs).to eq forced.prediction
+      end
+    end
+  end
+
   describe 'specs missing from the map' do
     def partial_map
       fresh_map(specs: %w(spec/models/user_spec.rb spec/requests/api/v2/users_request_spec.rb))
@@ -349,7 +380,7 @@ RSpec.describe RailsTia::Predictor do
       end
     end
 
-    it 'omits the prediction outside merge requests or when the map is missing or stale' do
+    it 'omits the prediction outside merge requests or when the map is missing, incomplete, or stale' do
       with_project(PROJECT_FILES) do |root|
         stale = RailsTia::Map.new(generated_at: Time.now - (30 * 24 * 60 * 60))
           .add('spec/models/user_spec.rb', %w(app/models/user.rb))
@@ -359,6 +390,7 @@ RSpec.describe RailsTia::Predictor do
           'not_merge_request' => build(root, fresh_map.add('spec/models/user_spec.rb', changed))
             .call(context(changed, merge_request: false)),
           'missing_map' => build(root, fresh_map(specs: [])).call(context(changed)),
+          'incomplete_map' => build(root, fresh_map.mark_incomplete!).call(context(changed, force_full_run: true)),
           'stale_map' => build(root, stale).call(context(changed, force_full_run: true)),
         }
 
@@ -368,6 +400,7 @@ RSpec.describe RailsTia::Predictor do
           expect(result.matches).to be_nil
           expect(result.unmatched_files).to be_nil
           expect(result.added_unmapped_specs).to be_nil
+          expect(result.added_failed_specs).to be_nil
         end
       end
     end

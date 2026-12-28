@@ -127,10 +127,13 @@ RSpec.describe RailsTia::Ci::GithubActions do
     expect(http).to receive(:get).with("#{actions_path}/artifacts/#{id}/zip").ordered.and_return(body)
   end
 
-  def archive(sha: @base, time: Time.now)
+  def archive(sha: @base, time: Time.now, empty: false)
     map = RailsTia::Map.new(generated_at: time, commit_sha: sha)
-    map.add('spec/source_spec.rb', ['lib/source.rb'])
-    map.add('spec/base_spec.rb', ['lib/base.rb'])
+    unless empty
+      map.add('spec/source_spec.rb', ['lib/source.rb'])
+      map.add('spec/base_spec.rb', ['lib/base.rb'])
+    end
+    yield map if block_given?
     Zip::OutputStream.write_buffer do |zip|
       zip.put_next_entry('map.json.gz')
       zip.write(Zlib.gzip(JSON.generate(map.to_h)))
@@ -504,7 +507,7 @@ RSpec.describe RailsTia::Ci::GithubActions do
       expect_download(11, archive(sha: @ancestor))
 
       expect { expect(fetch).to eq(0) }.to output(
-        /Skipping map artifact 21 of run 2: the map is stale.*artifact 22 of run 2.*artifact 31 of run 3.*Map source run: 1 /m,
+        /Skipping map artifact 21 of run 2: the map is incomplete or stale.*artifact 22 of run 2.*artifact 31 of run 3.*Map source run: 1 /m,
       ).to_stderr
       expect(RailsTia::Map.load(config.map_path).commit_sha).to eq(@ancestor)
     end
@@ -734,7 +737,7 @@ RSpec.describe RailsTia::Ci::GithubActions do
     end.to output(/Check out the GitHub pull request/).to_stderr
   end
 
-  %i(no_run no_artifact other_run expired old stale gone removed_during_download expired_during_download).each do |condition|
+  %i(no_run no_artifact other_run expired old incomplete load_error stale gone removed_during_download expired_during_download).each do |condition|
     it "clears the existing map and runs the full suite when the only map is #{condition}" do
       dump_map(@base)
       artifacts = case condition
@@ -749,6 +752,9 @@ RSpec.describe RailsTia::Ci::GithubActions do
       allow_maps(condition == :no_run ? [] : [run], artifacts)
       download = receive(:get).with("#{actions_path}/artifacts/202/zip")
       case condition
+      when :incomplete then expect(http).to download.and_return(archive(&:mark_incomplete!))
+      # RSpec runs no examples if a spec file fails to load.
+      when :load_error then expect(http).to download.and_return(archive(empty: true, &:mark_incomplete!))
       when :stale then expect(http).to download.and_return(archive(time: Time.at(0)))
       when :gone then expect(http).to download.and_raise(RailsTia::Http::Gone, 'artifact returned 410')
       when :removed_during_download then expect_missing_download([artifact(id: 203)])
@@ -770,6 +776,22 @@ RSpec.describe RailsTia::Ci::GithubActions do
 
     expect { expect(fetch).to eq(1) }.to output(/unexpected source commit/).to_stderr
     expect(File.binread(config.map_path)).to eq(original_map)
+  end
+
+  {
+    'an incomplete map of a different source commit' => -> { archive(sha: @head, &:mark_incomplete!) },
+    'an incomplete map without a generation time' => -> { archive(time: nil, &:mark_incomplete!) },
+    'a complete map without specs' => -> { archive(empty: true) },
+  }.each do |description, body|
+    it "preserves the existing map when the artifact contains #{description}" do
+      dump_map(@base)
+      original_map = File.binread(config.map_path)
+      allow_maps([run], [artifact])
+      expect_download(202, instance_exec(&body))
+
+      expect { expect(fetch).to eq(1) }.to output(/Invalid map or unexpected source commit/).to_stderr
+      expect(File.binread(config.map_path)).to eq(original_map)
+    end
   end
 
   it 'preserves the map when a download returns 404 and its run still lists the artifact' do
