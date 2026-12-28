@@ -20,7 +20,9 @@ module RailsTia
         'full_run' => @result.full_run?,
         'reason' => @result.reason,
         'reason_code' => @result.reason_code,
+        'own_reason_code' => @result.own_reason_code,
         'changed_file_count' => @result.sources.size,
+        'changed_file_since_map_count' => @result.sources_since_map&.size,
         'unmatched_file_count' => @result.unmatched_files&.size,
         'selected_spec_count' => @result.specs.size,
         'total_spec_count' => all_specs.size,
@@ -48,7 +50,7 @@ module RailsTia
     def unmapped_specs
       return nil if @map.nil? || @map.empty?
 
-      @unmapped_specs ||= @map.unmapped_specs(all_specs) - @result.sources
+      @unmapped_specs ||= @map.unmapped_specs(all_specs) - @result.sources - @result.sources_since_map.to_a
     end
 
     def write(path = @config.metrics_path, data: to_h)

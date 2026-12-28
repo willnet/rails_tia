@@ -19,6 +19,18 @@ module RailsTia
         git('diff', '--relative', '--name-only', '--no-renames', '-z', base, head, '--').split("\0")
       end
 
+      # List the files changed anywhere in the repository, with paths from its top.
+      def repository_files(base, head)
+        fetch_commit(base)
+        git('-c', 'diff.relative=false', 'diff', '--name-only', '--no-renames', '-z', base, head, '--').split("\0")
+      end
+
+      # Convert paths from the top of the repository to project paths. Files outside the project keep their paths.
+      def project_paths(files)
+        prefix = git('rev-parse', '--show-prefix').chomp
+        files.map { |path| path.delete_prefix(prefix) }
+      end
+
       # Resolve a revision to the full SHA of its commit. Only a full SHA is fetched when missing,
       # because a shallow clone cannot resolve other revisions without the history they name.
       def resolve(revision)

@@ -36,9 +36,9 @@ RSpec.describe RailsTia::Ci::GithubActions do
     output.strip
   end
 
-  def build_repository
-    git('init', '-qb', 'main')
-    git('add', '.')
+  def build_repository(top: @root)
+    git('init', '-qb', 'main', root: top)
+    git('add', '.', root: top)
     git('commit', '-qm', 'Initial tree')
     @ancestor = git('rev-parse', 'HEAD')
     git('switch', '-qc', 'topic')
@@ -55,13 +55,20 @@ RSpec.describe RailsTia::Ci::GithubActions do
     write_event
   end
 
+  # Check out what GitHub merges for a pull request from the branch, leaving the base commit as it is.
+  def merge_pull_request(branch)
+    git('switch', '-q', '--detach', @base)
+    git('merge', '--no-ff', '-qm', 'GitHub merge commit', branch)
+    ENV['GITHUB_SHA'] = git('rev-parse', 'HEAD')
+  end
+
   def write_event(labels: [], title: 'Rename the source file')
     File.write(ENV.fetch('GITHUB_EVENT_PATH'), JSON.generate(pull_request: {
       title: title, head: { sha: @head }, base: { sha: @base }, labels: labels.map { |name| { name: name } },
     }))
   end
 
-  def write_config(event: 'push', workflow: 'rspec.yml', tokens: [])
+  def write_config(event: 'push', workflow: 'rspec.yml', tokens: [], paths: [], max_changed_files: 300)
     File.write(File.join(@root, '.rails_tia.yml'), <<~YAML)
       ci:
         adapter: github_actions
@@ -71,6 +78,8 @@ RSpec.describe RailsTia::Ci::GithubActions do
       full_run:
         labels: [run-all]
         tokens: #{tokens.to_json}
+        paths: #{paths.to_json}
+        max_changed_files: #{max_changed_files}
     YAML
   end
 
@@ -112,6 +121,22 @@ RSpec.describe RailsTia::Ci::GithubActions do
     cli.start(['select', '--root', @root])
   end
 
+  def dump_map(sha, time: Time.now)
+    RailsTia::Map.new(generated_at: time, commit_sha: sha)
+      .add('spec/source_spec.rb', ['lib/source.rb']).add('spec/base_spec.rb', ['lib/base.rb'])
+      .dump(config.map_path)
+  end
+
+  def select_report
+    reports = Dir.mktmpdir('reports-', @root)
+    original = ENV.fetch('RAILS_TIA_REPORT_DIR', nil)
+    ENV['RAILS_TIA_REPORT_DIR'] = reports
+    expect(select).to eq(0)
+    JSON.parse(File.read(Dir.glob(File.join(reports, 'select-*.json')).fetch(0)))
+  ensure
+    ENV['RAILS_TIA_REPORT_DIR'] = original
+  end
+
   it 'uses the merge checkout first parent and the head commit message in a shallow clone' do
     Dir.mktmpdir do |clone|
       git('clone', '-q', '--depth=2', "file://#{@root}", clone)
@@ -144,6 +169,194 @@ RSpec.describe RailsTia::Ci::GithubActions do
     expect(fetch).to eq(0)
     expect(RailsTia::Map.load(config.map_path).commit_sha).to eq(@ancestor)
     expect { expect(select).to eq(0) }.to output("spec/source_spec.rb\n").to_stdout
+  end
+
+  describe 'a map from another commit than the PR base' do
+    it 'also selects the specs of files that changed on the base branch after an older map' do
+      dump_map(@ancestor)
+
+      report = nil
+      expect { report = select_report }.to output("spec/base_spec.rb\nspec/source_spec.rb\n").to_stdout
+      expect(report).to include(
+        'full_run' => false, 'own_reason_code' => nil, 'changed_files_source' => 'ci',
+        'map_commit_sha' => @ancestor, 'base_sha' => @base,
+        'changed_files' => contain_exactly('lib/source.rb', 'lib/renamed.rb'), 'changed_file_count' => 2,
+        'changed_files_since_map' => ['lib/base.rb'], 'changed_file_since_map_count' => 1,
+      )
+    end
+
+    it 'records an empty list for a map of the base commit and null for a map without a commit' do
+      { @base => [], nil => nil }.each do |sha, since_map|
+        dump_map(sha)
+        report = nil
+        expect { report = select_report }.to output("spec/source_spec.rb\n").to_stdout
+        expect(report).to include('base_sha' => @base, 'changed_files_since_map' => since_map)
+      end
+    end
+
+    it 'selects the same specs when the map is newer than the base' do
+      git('switch', '-qc', 'later', @base)
+      File.write(File.join(@root, 'lib/base.rb'), '# changed again')
+      git('commit', '-qam', 'Advance main again')
+      newer = git('rev-parse', 'HEAD')
+      git('checkout', '-q', ENV.fetch('GITHUB_SHA'))
+      dump_map(newer)
+
+      expect { expect(select).to eq(0) }.to output("spec/base_spec.rb\nspec/source_spec.rb\n").to_stdout
+    end
+
+    it 'selects the specs of a file that the PR changes back to its content in the map' do
+      git('switch', '-qc', 'revert', @base)
+      git('checkout', '-q', @ancestor, '--', 'lib/base.rb')
+      git('commit', '-qm', 'Restore the base file')
+      merge_pull_request('revert')
+      dump_map(@ancestor)
+
+      expect(git('diff', '--name-only', @ancestor, 'HEAD')).to be_empty
+      expect { expect(select).to eq(0) }.to output("spec/base_spec.rb\n").to_stdout
+    end
+
+    it 'counts a file that both the base branch and the PR changed as a change of the PR' do
+      git('switch', '-qc', 'both', @base)
+      File.write(File.join(@root, 'lib/base.rb'), '# changed in the PR')
+      git('commit', '-qam', 'Change the base file too')
+      merge_pull_request('both')
+      dump_map(@ancestor)
+
+      report = nil
+      expect { report = select_report }.to output("spec/base_spec.rb\n").to_stdout
+      expect(report).to include('changed_files' => ['lib/base.rb'], 'changed_files_since_map' => [])
+    end
+
+    it 'runs the full suite when only the base branch changed a full-run path' do
+      write_config(paths: ['lib/base.rb'])
+      dump_map(@ancestor)
+
+      report = nil
+      expect { report = select_report }.to output("spec\n").to_stdout.and output(
+        /Full-run path changed between the map commit and the base commit: lib\/base\.rb/,
+      ).to_stderr
+      expect(report).to include('reason_code' => 'path', 'own_reason_code' => nil)
+    end
+
+    it 'still runs the full suite without a prediction when a rule matches and the map commit is unavailable' do
+      dump_map('f' * 40)
+      { 'label' => { labels: ['run-all'] }, 'forced' => {} }.each do |reason_code, event|
+        write_event(**event)
+        ENV['RAILS_TIA_FORCE_FULL_RUN'] = '1' if reason_code == 'forced'
+        report = nil
+        expect { report = select_report }.to output("spec\n").to_stdout
+          .and output(/Cannot compute the prediction for a full run: .*Cannot compare map commit f{40}/).to_stderr
+        expect(report).to include('reason_code' => reason_code, 'changed_files_since_map' => nil, 'prediction' => nil,
+                                  'prediction_error' => a_string_including('Cannot compare map commit'))
+      end
+    ensure
+      ENV.delete('RAILS_TIA_FORCE_FULL_RUN')
+    end
+
+    it 'fetches the map commit missing from a shallow clone' do
+      Dir.mktmpdir do |clone|
+        git('clone', '-q', '--depth=2', "file://#{@root}", clone)
+        expect { git('cat-file', '-e', "#{@ancestor}^{commit}", root: clone) }.to raise_error(RuntimeError)
+        adapter = described_class.new(RailsTia::Configuration.new({}, root: clone))
+
+        expect(adapter.changed_files_since_map(@ancestor)).to eq(['lib/base.rb'])
+        expect(adapter.context.changed_files).to contain_exactly('lib/source.rb', 'lib/renamed.rb')
+        expect(git('rev-parse', '--is-shallow-repository', root: clone)).to eq('true')
+      end
+    end
+
+    it 'fails without printing a selection when the map commit is unavailable or invalid' do
+      { 'f' * 40 => /Cannot compare map commit f{40}.*fetch it before running select/, "--output=#{@root}/x" => /full commit SHA/ }
+        .each do |sha, message|
+          dump_map(sha)
+          expect { expect { expect(select).to eq(1) }.to output('').to_stdout }.to output(message).to_stderr
+        end
+      expect(File.exist?(File.join(@root, 'x'))).to be(false)
+    end
+
+    it 'runs the full suite without reading the commit of an unusable map' do
+      dump_map('f' * 40, time: Time.at(0))
+      report = nil
+      expect { report = select_report }.to output("spec\n").to_stdout.and output(/Coverage map is stale/).to_stderr
+      expect(report).to include('changed_files_since_map' => nil, 'prediction_error' => nil)
+
+      dump_map('f' * 40)
+      ENV['GITHUB_EVENT_NAME'] = 'push'
+      expect { expect(select).to eq(0) }.to output("spec\n").to_stdout.and output(/Not a merge request/).to_stderr
+    end
+  end
+
+  describe 'an application in a subdirectory of the repository' do
+    let(:workflow) { '.github/workflows/rspec.yml' }
+
+    around do |example|
+      files = %w(spec/source_spec.rb spec/base_spec.rb lib/source.rb lib/base.rb)
+      with_project(files.map { |path| "backend/#{path}" } + [workflow, 'lib/base.rb', 'compose.yml']) do |top|
+        @top = top
+        @root = File.join(top, 'backend')
+        build_repository(top: top)
+        write_config(paths: ['.github/workflows/**/*'])
+        example.run
+      end
+    end
+
+    # Commit on a branch that starts from the base, with paths from the top of the repository.
+    def commit_change(branch, *paths)
+      git('switch', '-qC', branch, @base)
+      paths.each { |path| File.write(File.join(@top, path), 'changed in the subdirectory specs') }
+      git('commit', '-qam', "Change #{paths.join(', ')}")
+      git('rev-parse', 'HEAD')
+    end
+
+    it 'matches the map by project paths and keeps repository paths for other files' do
+      dump_map(@base)
+      expect { expect(select).to eq(0) }.to output("spec/source_spec.rb\n").to_stdout
+
+      commit_change('pr', 'backend/lib/base.rb', 'compose.yml')
+      merge_pull_request('pr')
+      report = nil
+      expect { report = select_report }.to output("spec/base_spec.rb\n").to_stdout
+        .and output(/No specs found for 1 changed file: compose\.yml/).to_stderr
+      expect(report.fetch('changed_files')).to contain_exactly('lib/base.rb', 'compose.yml')
+    end
+
+    it 'applies full-run paths to files outside the project whatever diff.relative says' do
+      git('config', 'diff.relative', 'true')
+      commit_change('pr', workflow)
+      merge_pull_request('pr')
+      dump_map(@base)
+
+      expect { expect(select).to eq(0) }.to output("spec\n").to_stdout
+        .and output(/Full-run path changed: \.github\/workflows\/rspec\.yml/).to_stderr
+    end
+
+    it 'applies full-run paths to files outside the project that only the base branch changed' do
+      dump_map(@base)
+      @base = commit_change('base', workflow)
+      merge_pull_request('topic')
+
+      report = nil
+      expect { report = select_report }.to output("spec\n").to_stdout
+      expect(report).to include('reason_code' => 'path', 'own_reason_code' => nil, 'changed_files_since_map' => [workflow])
+    end
+
+    it 'counts a project file and an outside file with the same path separately' do
+      write_config(max_changed_files: 1)
+      dump_map(@base)
+      commit_change('pr', 'backend/lib/base.rb', 'lib/base.rb')
+      merge_pull_request('pr')
+      expect { expect(select).to eq(0) }.to output("spec\n").to_stdout
+        .and output(/Too many changed files \(2 > 1\)/).to_stderr
+
+      write_config
+      dump_map(@ancestor)
+      commit_change('pr', 'lib/base.rb')
+      merge_pull_request('pr')
+      report = nil
+      expect { report = select_report }.to output("spec/base_spec.rb\n").to_stdout
+      expect(report).to include('changed_files' => ['lib/base.rb'], 'changed_files_since_map' => ['lib/base.rb'])
+    end
   end
 
   it 'keeps a downloaded map out of subsequent local map generation in the same workspace' do

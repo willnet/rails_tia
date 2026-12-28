@@ -10,7 +10,8 @@ module RailsTia
   # A full-run rule replaces the selection with every spec. When the map is usable, the prediction is still
   # computed and returned separately so a full run can be audited against what the map would have selected.
   class Predictor
-    Result = Struct.new(:full_run, :reason, :reason_code, :forced, :matches, :specs, :sources,
+    Result = Struct.new(:full_run, :reason, :reason_code, :own_reason_code, :forced, :matches, :specs, :sources,
+                        :sources_since_map,
                         :prediction, :prediction_error, :unmatched_files, :added_unmapped_specs, keyword_init: true) do
       def full_run? = !!full_run
       def forced? = !!forced
@@ -27,7 +28,9 @@ module RailsTia
 
     def call(context, trace: false)
       reason_code, reason = @fallback.decision(context)
-      common = { reason: reason, reason_code: reason_code, forced: context.force_full_run?, sources: context.changed_files }
+      common = { reason: reason, reason_code: reason_code, own_reason_code: @fallback.own_reason_code(context),
+                 forced: context.force_full_run?, sources: context.changed_files,
+                 sources_since_map: context.changed_files_since_map }
       return full_run(context, trace, **common) if reason
 
       predicted = predict(context, trace)
@@ -38,16 +41,17 @@ module RailsTia
 
     def full_run(context, trace, **common)
       predicted = {}
-      error = nil
-      unless UNPREDICTABLE_REASONS.include?(common[:reason_code])
+      # A prediction without the changes since the map could look like a missed failure in an audit.
+      error = context.map_comparison_error
+      unless error || UNPREDICTABLE_REASONS.include?(common[:reason_code])
         begin
           predicted = predict(context, trace)
         rescue StandardError => e
           # Every spec runs regardless, so a failure to record the prediction must not fail the job.
           error = "#{e.class}: #{e.message}"
-          warn "[rails_tia] Cannot compute the prediction for a full run: #{error}"
         end
       end
+      warn "[rails_tia] Cannot compute the prediction for a full run: #{error}" if error
       Result.new(full_run: true, specs: @config.all_specs, prediction_error: error, **predicted, **common)
     end
 
@@ -58,7 +62,7 @@ module RailsTia
       matches = {} if trace
       unmatched = []
 
-      context.changed_files.uniq.each do |path|
+      context.all_changed_files.each do |path|
         static = @static_mapping.candidates_for(path, glob_cache: glob_cache)
         mapped_count = @map.specs_for(path).count { |spec| exists[spec] }
         static_count = static.count { |spec| exists[spec] }
@@ -76,6 +80,7 @@ module RailsTia
 
       specs = exists.filter_map { |spec, present| spec if present }
       added = @config.select_unmapped_specs? ? @map.unmapped_specs(@config.all_specs) - specs : []
+      unmatched &= context.changed_files
       { prediction: (specs + added).sort, matches: matches, unmatched_files: unmatched.sort, added_unmapped_specs: added }
     end
 

@@ -167,7 +167,7 @@ bundle exec rails-tia select --changed-files-from changed-files.txt
 
 Use `--base REV` to compare a commit directly with the checkout (`git diff REV HEAD`). Any local revision works, including a tag or `HEAD~3`. If a full SHA is missing, rails_tia fetches it from `origin`, preserving shallow clones. This comparison needs no common ancestor. Choose either `--base` or `--changed-files-from` per invocation.
 
-For applications in a repository subdirectory, `--base` and the GitLab adapter restrict the diff to the project root (the working directory or `--root`) and return paths relative to it.
+For applications in a repository subdirectory, `--base` and the GitLab adapter restrict the diff to the project root (the working directory or `--root`) and return paths relative to it. The GitHub Actions adapter also returns changes outside the project root, with paths from the top of the repository.
 
 ### Test files missing from the map
 

@@ -148,6 +148,14 @@ With a usable map and a merge request diff, a full run records its prediction se
 
 `metrics.json` and the selection report call the count of specs that run `selected_spec_count`, and the prediction's count is `prediction.spec_count`. The two differ only for a full run with a usable map.
 
+A map describes the code at its own commit. If the base of a pull request is a different commit, a spec can have gained a dependency in between. The map does not list it, so selecting from the pull request's changes alone could miss that spec. The GitHub Actions adapter therefore also lists the files that differ between the map commit and the base. If the spec gained the dependency through a file that it already ran, that file appears in one of the two lists. The lists stay separate because comparing the map commit with the checkout directly would hide a file that the base branch changed and the pull request changed back. The comparison looks only at the contents of the two commits, so the map commit does not need to be an ancestor of the base.
+
+A file added on the base branch can bring in a dependency without changing any file that a spec ran, for example when code loads every file in a directory. The comparison lists the added file, but neither the map nor the comparison tells which specs use it, so a map of another commit can still miss them. `map fetch` accepts only a map of the baseline commit, so this affects only a map supplied another way.
+
+Full-run rules apply to both lists. After a lockfile or shared setup change on the base branch, the recorded dependencies may no longer describe the suite. A pull request can therefore run the full suite because of changes that it did not make. The reason text names those files as changes between the map and the base, and `own_reason_code` is null for such a run, so a project can measure how often it happens. `RAILS_TIA_FORCE_FULL_RUN` does not affect `own_reason_code`, because projects also measure during a forced trial. `unmatched_files` lists only the pull request's own files, because its author cannot act on the others.
+
+With a missing or stale map, every spec runs whatever changed, so the commits are not compared. If another rule already requires a full run, a failed comparison does not stop it. The report then has no prediction, because one made without the changes since the map could look like a missed failure in an audit. During selective execution, a failed comparison is an error. A map without a recorded commit cannot be compared, and `changed_files_since_map` is then null. The GitLab adapter does not make this comparison, although its map can be older than the base.
+
 A successful prediction can select zero specs. Authentication failures and errors retrieving diffs or artifacts must propagate as errors. Treating them as an empty change list could let a job succeed while skipping required tests.
 
 ## GitLab authentication and changed files
@@ -178,7 +186,7 @@ Missing, duplicate, or unsuccessful map jobs and empty, corrupt, stale, or wrong
 
 If all candidates fail these checks, fetch removes the old local map and succeeds, triggering a full run. Repeated `missing_map` reasons can signal a persistent configuration error. Authentication, other HTTP errors, and transport failures instead fail retrieval and preserve the existing map.
 
-For a GitHub Actions PR merge checkout, the first parent of the merge commit is the baseline for both the diff and the map. A direct PR head checkout uses its common ancestor with the target commit from the event. The target branch can advance while CI is running, so the adapter looks for a successful workflow run at that exact baseline commit.
+For a GitHub Actions PR merge checkout, the first parent of the merge commit is the baseline for both the diff and the map. A direct PR head checkout uses its common ancestor with the target commit from the event. The target branch can advance while CI is running, so the adapter looks for a successful workflow run at that exact baseline commit. Paths in the diff are relative to the project root to match the map. Files outside the project keep their paths from the top of the repository, because full-run paths can name them and an unmatched file should stay visible. If the project has a file with the same path, the two count as separate changes, and the selection covers that path.
 
 The workflow that generates the map collects fragments from all workers and uploads one merged map. The fetching job validates that map and saves it in a subdirectory so a later `map merge` in the same workspace cannot mix it with newly generated fragments.
 

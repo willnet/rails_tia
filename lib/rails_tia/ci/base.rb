@@ -17,6 +17,7 @@ module RailsTia
       def context
         Context.new(
           changed_files: changed_files,
+          base_sha: base_sha,
           labels: labels,
           title: title,
           commit_message: commit_message,
@@ -26,10 +27,15 @@ module RailsTia
 
       def changed_files = raise(NotImplementedError)
       def merge_request? = raise(NotImplementedError)
+      def base_sha = nil
       def labels = []
       def title = nil
       def commit_message = nil
       def map_download_dir = @config.map_fragment_dir
+
+      # List the files that differ between the map commit and base_sha, without those in changed_files.
+      # Return nil if the adapter does not compare them.
+      def changed_files_since_map(_map_commit) = nil
 
       # Download map fragments to dest_dir and return their paths.
       def fetch_map_fragments(_dest_dir)

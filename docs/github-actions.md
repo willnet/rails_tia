@@ -86,6 +86,10 @@ For Minitest, replace the RSpec collection step with the [Minitest command](usag
 
 Selection falls back to the full suite if no successful run matches the baseline or the map is missing, expired, or stale. Authentication errors, other API errors, and invalid maps fail the fetch step. For scheduled generation, set `map_event: schedule`. The exact-baseline requirement still applies.
 
+If you supply a map of another commit without `map fetch`, `select` also covers the files that differ between that commit and the baseline. It fetches the map commit from `origin` if the clone lacks it, so a private repository needs Git credentials in that step. Such a map can still miss tests that depend on a file added between the two commits. See the [design notes](design.md#spec-selection-and-full-run-fallback).
+
+For an application in a subdirectory of the repository, `select` uses paths relative to that directory. Changes outside it keep their paths from the top of the repository, so a full-run path such as `.github/workflows/**/*` matches the repository's workflows.
+
 ## Collect a map across a matrix
 
 Under `jobs`, replace `map` with the two jobs below. Each worker runs one RSpec process on its share of `spec/**/*_spec.rb`. Adapt the splitter if your suite uses another pattern. For packs, add `packs/*/spec/**/*_spec.rb` to `files` and pass `--pattern '**/*_spec.rb'` to RSpec. Give every shard a distinct `CI_NODE_INDEX` and artifact name so the merge job receives every fragment and can check that none is missing. See the [artifact transfer example](https://github.com/actions/download-artifact/blob/v4/README.md#download-multiple-filtered-artifacts-to-the-same-directory).
