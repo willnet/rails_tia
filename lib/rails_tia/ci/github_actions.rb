@@ -273,15 +273,17 @@ module RailsTia
       end
 
       # Clear the header that actions/checkout saves for the same key. Git would otherwise send both.
+      # Refuse redirects, because Git sends the header to the host that a redirect leads to.
       def git_credentials(server)
         key = "http.#{server}/.extraheader"
         basic = ["x-access-token:#{environment('GITHUB_TOKEN')}"].pack('m0')
         count = ENV['GIT_CONFIG_COUNT'].to_i
         {
           'GIT_TERMINAL_PROMPT' => '0',
-          'GIT_CONFIG_COUNT' => (count + 2).to_s,
+          'GIT_CONFIG_COUNT' => (count + 3).to_s,
           "GIT_CONFIG_KEY_#{count}" => key, "GIT_CONFIG_VALUE_#{count}" => '',
           "GIT_CONFIG_KEY_#{count + 1}" => key, "GIT_CONFIG_VALUE_#{count + 1}" => "Authorization: Basic #{basic}",
+          "GIT_CONFIG_KEY_#{count + 2}" => 'http.followRedirects', "GIT_CONFIG_VALUE_#{count + 2}" => 'false',
         }
       end
 

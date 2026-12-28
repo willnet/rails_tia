@@ -564,8 +564,8 @@ RSpec.describe RailsTia::Ci::GithubActions do
         ENV.update(original)
       end
 
-      # Answer one Git request with 403 and return the lines of the request.
-      def refuse_git_request
+      # Answer one Git request with an empty response and return the lines of the request.
+      def answer_git_request(status, *headers)
         server = TCPServer.new('127.0.0.1', 0)
         lines = []
         thread = Thread.new do
@@ -573,11 +573,10 @@ RSpec.describe RailsTia::Ci::GithubActions do
           while (line = client.gets&.chomp) && !line.empty?
             lines << line
           end
-          client.write("HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+          client.write(["HTTP/1.1 #{status}", *headers, 'Content-Length: 0', 'Connection: close', '', ''].join("\r\n"))
           client.close
         end
         yield "http://127.0.0.1:#{server.addr[1]}"
-        thread.join(5)
         lines
       ensure
         thread&.kill
@@ -608,7 +607,7 @@ RSpec.describe RailsTia::Ci::GithubActions do
         end
 
         errors = nil
-        request = refuse_git_request do |url|
+        request = answer_git_request('403 Forbidden') do |url|
           git('config', "http.#{url}/.extraheader", 'AUTHORIZATION: basic saved')
           with_env('GITHUB_SERVER_URL' => url, 'GIT_CONFIG_COUNT' => '1',
                    'GIT_CONFIG_KEY_0' => 'http.userAgent', 'GIT_CONFIG_VALUE_0' => 'configured-agent') do
@@ -625,6 +624,24 @@ RSpec.describe RailsTia::Ci::GithubActions do
           expect(text).not_to include('test-token')
           expect(text).not_to include(encoded)
         end
+        expect(RailsTia::Map.load(config.map_path).commit_sha).to eq(@base)
+      end
+
+      it 'does not contact the host that a Git redirect leads to, and keeps the existing map' do
+        dump_map(@base)
+        allow_maps([run(@ancestor)], [artifact])
+        expect_download(202, archive(sha: @ancestor))
+
+        redirected = answer_git_request('403 Forbidden') do |target|
+          location = "Location: #{target}/example/app.git/info/refs?service=git-upload-pack"
+          answer_git_request('302 Found', location) do |url|
+            with_env('GITHUB_SERVER_URL' => url) do
+              expect { expect(fetch).to eq(1) }.to output(/Cannot fetch map commit #{@ancestor}/).to_stderr
+            end
+          end
+        end
+
+        expect(redirected).to be_empty
         expect(RailsTia::Map.load(config.map_path).commit_sha).to eq(@base)
       end
     end
