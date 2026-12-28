@@ -49,7 +49,8 @@ module RailsTia
         matched_title(context) ||
         matched_commit_message(context) ||
         too_many_changes(context) ||
-        matched_full_run_path(context)
+        matched_full_run_path(context) ||
+        added_since_map(context)
     end
 
     def not_merge_request(context)
@@ -114,6 +115,20 @@ module RailsTia
       return nil if hit.empty?
 
       ['path', "Full-run path changed #{BASE_CHANGES}: #{self.class.sample(hit)}"]
+    end
+
+    # Code that loads every file in a directory can give a spec a new dependency without a change to any file that
+    # the spec ran, so neither the map nor the changed files tell which specs use an added file. An added spec is
+    # selected as a changed file, and other specs do not load it.
+    #
+    # Check this rule last so its reason_code counts the runs that no other rule would have made full.
+    def added_since_map(context)
+      hit = context.added_files_since_map.to_a.reject do |path|
+        @config.spec_file?(path) || @config.unrelated_path?(path)
+      end
+      return nil if hit.empty?
+
+      ['added_since_map', "File added #{BASE_CHANGES}: #{self.class.sample(hit)}"]
     end
 
     def full_run_paths(paths)

@@ -52,7 +52,7 @@ Any matching rule makes `select` print `full_run_token`.
 
 Each list must contain only non-empty strings.
 
-With the GitHub Actions adapter, `full_run.paths` and `full_run.max_changed_files` also cover files that differ between the map commit and the pull request's baseline. See [Spec selection and full-run fallback](design.md#spec-selection-and-full-run-fallback) for the reason.
+With the GitHub Actions adapter, `full_run.paths` and `full_run.max_changed_files` also cover files that differ between the map commit and the pull request's baseline. If the baseline has a file that the map commit lacks, the full suite runs unless the file matches `spec_glob` or [`unrelated_paths`](#changed-files-without-tests). See [Spec selection and full-run fallback](design.md#spec-selection-and-full-run-fallback) for the reason.
 
 Title tokens apply until the title changes. Commit tokens apply only to pipelines for that commit. After a title or label change, CI may need a new pipeline to pick it up. See the [GitLab CI](gitlab-ci.md#merge-request-job) and [GitHub Actions](github-actions.md#rspec-workflow) guides.
 
@@ -69,7 +69,7 @@ Set the environment variable `RAILS_TIA_FORCE_FULL_RUN` to `1` or `true` to forc
 
 1. Pipeline and map availability — `not_merge_request`, `missing_map`, `stale_map`.
 2. Request metadata — `label`, `title`, `commit_message`.
-3. Changed files — `changed_file_limit`, `path`.
+3. Changed files — `changed_file_limit`, `path`, `added_since_map`.
 4. Environment override — `forced`.
 
 Pipeline and map availability failures leave the prediction null. For other full runs, the report records what the map would select, unless prediction fails.
@@ -103,7 +103,7 @@ Standard error names the first five unmatched files. Metrics record `unmatched_f
 | --- | --- | --- |
 | `unrelated_paths` | `[]` | Project-relative globs for changed files that need no tests, matched like `full_run.paths`. For example, `'**/*.md'` matches Markdown files at any depth and `'*.md'` only at the project root. Matching files are left out of the list. Each entry must be a non-empty string. |
 
-`unrelated_paths` affects only this list. It does not change the selection, and matching files still count toward `full_run.max_changed_files` and can match other full-run rules.
+`unrelated_paths` affects this list and the full run for a [file added to the base branch after the map](#full-run-rules), which it prevents. It does not change which tests are selected, and matching files still count toward `full_run.max_changed_files` and can match other full-run rules.
 
 ## Dependency tracking
 
@@ -157,7 +157,7 @@ Use a relative artifact path. A leading `./` is ignored. Interior `.` or `..` se
 
 ### GitHub Actions
 
-`map fetch` looks for a successful workflow run on the PR target branch at the diff's baseline commit. See the [GitHub Actions guide](github-actions.md) for workflow and artifact setup.
+`map fetch` looks through the workflow's runs on the PR target branch for a map of the diff's baseline commit or a nearby one. See the GitHub Actions guide for [workflow and artifact setup](github-actions.md) and [which map it uses](github-actions.md#which-map-a-pull-request-uses).
 
 | Key | Default | Purpose |
 | --- | --- | --- |

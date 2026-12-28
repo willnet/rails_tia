@@ -37,6 +37,9 @@ module RailsTia
       # Return nil if the adapter does not compare them.
       def changed_files_since_map(_map_commit) = nil
 
+      # List the files in base_sha that the map commit lacks, including those in changed_files, or return nil as above.
+      def added_files_since_map(_map_commit) = nil
+
       # Download map fragments to dest_dir and return their paths.
       def fetch_map_fragments(_dest_dir)
         raise UnsupportedError, "#{self.class.name} does not support map fetching"

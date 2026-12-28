@@ -1,6 +1,6 @@
 # GitHub Actions
 
-Publish a dependency map on pushes to the target branch. Each pull request fetches the map for its diff baseline. Enable the adapter in the application's `.rails_tia.yml`.
+Publish a dependency map on pushes to the target branch. Each pull request fetches a map of its diff baseline or, if there is none, of a nearby commit. Enable the adapter in the application's `.rails_tia.yml`.
 
 ```yaml
 ci:
@@ -84,11 +84,29 @@ If your specs also live in packs, use the collection command and selection scrip
 
 For Minitest, replace the RSpec collection step with the [Minitest command](usage.md#minitest) and run selected paths with `bundle exec ruby bin/rails test "${specs[@]}"`.
 
-Selection falls back to the full suite if no successful run matches the baseline or the map is missing, expired, or stale. Authentication errors, other API errors, and invalid maps fail the fetch step. For scheduled generation, set `map_event: schedule`. The exact-baseline requirement still applies.
-
-If you supply a map of another commit without `map fetch`, `select` also covers the files that differ between that commit and the baseline. It fetches the map commit from `origin` if the clone lacks it, so a private repository needs Git credentials in that step. Such a map can still miss tests that depend on a file added between the two commits. See the [design notes](design.md#spec-selection-and-full-run-fallback).
+For scheduled map generation, set `map_event: schedule`.
 
 For an application in a subdirectory of the repository, `select` uses paths relative to that directory. Changes outside it keep their paths from the top of the repository, so a full-run path such as `.github/workflows/**/*` matches the repository's workflows.
+
+## Which map a pull request uses
+
+`map fetch` looks at the latest 100 runs of `map_workflow` that `map_event` started on the target branch. It prefers a map of the baseline commit, then the map whose run started closest in time to that commit. The run does not have to finish or succeed, so pull requests can use a map as soon as its artifact is uploaded. Standard error names the run and the commit.
+
+If the map comes from another commit, `select` also covers the files that differ between that commit and the baseline.
+
+- [Full-run rules](configuration.md#full-run-rules) apply to those files too.
+- If the base branch gained a file after the map, the full suite runs, because the map cannot tell which specs use that file. A renamed file counts as a new one, and files outside the project directory count too. Specs and files matching [`unrelated_paths`](configuration.md#changed-files-without-tests) are exempt, so list the parts of the repository that your tests never use, such as `docs/**/*` or another application.
+- If the base branch edited a file that specs read as data, such as a YAML list of classes to load, selection can miss a spec that gained a dependency through it. Coverage does not record such reads. Cover the file with a [static mapping](configuration.md#static-mappings) or a full-run path, which a pull request that edits the file needs as well.
+- `--changed-files-from` and `--base` skip this comparison.
+
+Selection falls back to the full suite if every map is missing, expired, or stale. Authentication errors, other API errors, and invalid maps fail the fetch step. See the [design notes](design.md#spec-selection-and-full-run-fallback) for the reasons.
+
+Set up the workflow with these points in mind.
+
+- Upload the map only after the suite and `map merge` succeed, as in the examples in this guide. Do not add `if: always()` to the upload step.
+- Use the artifact name only for these maps. `map fetch` reads the latest 100 artifacts with that name in the repository, so artifacts from pull requests would crowd out the maps.
+- Run `map fetch` and `select` in the same checkout. `map fetch` uses `GITHUB_TOKEN` to fetch the map commit with Git, which needs `contents: read` and Git 2.31 or later. In another checkout, `select` fetches the commit from `origin`, so a private repository needs Git credentials there.
+- To split the selected specs across parallel jobs, run both commands in one job and pass its output to the others. If each job fetched a map, they could use maps of different commits and split different selections.
 
 ## Collect a map across a matrix
 

@@ -136,6 +136,19 @@ RSpec.describe RailsTia::Fallback do
       )
     end
 
+    it 'requests a full run for an added file that is neither a spec nor unrelated, after the other rules' do
+      loose = RailsTia::Configuration.new({ 'full_run' => { 'paths' => %w(Gemfile.lock) }, 'unrelated_paths' => %w(**/*.md) })
+      fallback = described_class.new(config: loose, map: map)
+      added = ->(*paths, **attrs) { context(changed_files_since_map: paths, added_files_since_map: paths, **attrs) }
+
+      expect(fallback.decision(added.call('app/y.rb', 'docs/y.md', 'spec/y_spec.rb')))
+        .to eq(['added_since_map', 'File added between the map commit and the base commit: app/y.rb'])
+      expect(fallback.decision(added.call('docs/y.md', 'spec/y_spec.rb'))).to be_nil
+      expect(fallback.decision(added.call('app/y.rb', 'Gemfile.lock')).first).to eq('path')
+      expect(fallback.decision(added.call('app/y.rb', force_full_run: true)).first).to eq('added_since_map')
+      expect(fallback.own_reason_code(added.call('app/y.rb'))).to be_nil
+    end
+
     it 'finds no rule of its own for a merge request that runs every spec only because of them' do
       inherited = context(changed_files_since_map: %w(Gemfile.lock))
 

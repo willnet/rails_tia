@@ -155,6 +155,8 @@ module RailsTia
       Dir.chdir(@root) { Dir.glob(spec_glob).uniq.sort }
     end
 
+    def spec_file?(path) = File.fnmatch?(spec_glob, path, FNMATCH_FLAGS)
+
     def full_run_path?(path)
       full_run_paths.any? { |pattern| File.fnmatch?(pattern, path, FNMATCH_FLAGS) } &&
         dig('full_run', 'exclude_paths').none? { |pattern| File.fnmatch?(pattern, path, FNMATCH_FLAGS) }

@@ -66,7 +66,7 @@ module RailsTia
         static = @static_mapping.candidates_for(path, glob_cache: glob_cache)
         mapped_count = @map.specs_for(path).count { |spec| exists[spec] }
         static_count = static.count { |spec| exists[spec] }
-        is_spec = spec_file?(path)
+        is_spec = @config.spec_file?(path)
         changed_spec = is_spec && exists[path]
         if trace
           matches[path] = { mapped_specs: mapped_count, static_specs: static_count, changed_spec: changed_spec }
@@ -82,10 +82,6 @@ module RailsTia
       added = @config.select_unmapped_specs? ? @map.unmapped_specs(@config.all_specs) - specs : []
       unmatched &= context.changed_files
       { prediction: (specs + added).sort, matches: matches, unmatched_files: unmatched.sort, added_unmapped_specs: added }
-    end
-
-    def spec_file?(path)
-      File.fnmatch?(@config.spec_glob, path, Configuration::FNMATCH_FLAGS)
     end
   end
 end
