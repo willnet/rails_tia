@@ -166,7 +166,7 @@ module RailsTia
       parse!('map merge') do |parser|
         parser.on('--fragments DIR', 'Map fragment directory') { |v| @options[:fragments] = v }
         parser.on('-o', '--output PATH', 'Merged map output path') { |v| @options[:output] = v }
-        parser.on('--expect-nodes LIST', 'Comma-separated CI_NODE_INDEX values that must each send fragments') do |v|
+        parser.on('--expect-nodes LIST', 'Comma-separated CI nodes that must each send fragments') do |v|
           (@options[:expect_nodes] ||= []).concat(v.split(',', -1))
         end
         parser.on('--expect-processes N', 'Fragments required from each node, one per process 1 to N') do |v|
@@ -196,7 +196,7 @@ module RailsTia
       return if nodes.nil? && processes.nil?
 
       if nodes && (nodes.any?(&:empty?) || nodes.uniq.size != nodes.size)
-        raise RailsTia::Error, '--expect-nodes must list distinct, non-empty CI_NODE_INDEX values'
+        raise RailsTia::Error, '--expect-nodes must list distinct, non-empty CI nodes'
       end
       count = processes.nil? ? 1 : Integer(processes, 10, exception: false)
       raise RailsTia::Error, '--expect-processes must be a positive integer' unless count&.positive?

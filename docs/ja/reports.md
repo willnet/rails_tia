@@ -11,7 +11,7 @@
 | `reason_code` | 全件実行では `not_merge_request`、`missing_map`、`incomplete_map`、`stale_map`、`label`、`title`、`commit_message`、`changed_file_limit`、`path`、`added_since_map`、`forced` のいずれか。それ以外は `null`。 |
 | `own_reason_code` | `RAILS_TIA_FORCE_FULL_RUN` を無視し、マージリクエストやプルリクエスト自身の変更だけで判定した場合の `reason_code`。その変更だけで一致するルールがなければ `null`。`reason_code` が `path` か `changed_file_limit` で、この値が `null` なら、マップのコミットと基点のコミットの間の変更がなければ、そのルールには一致しませんでした。`added_since_map` はその間の変更だけで決まるため、この値になることはありません。 |
 | `changed_file_count` | 変更ファイルの数。`changed_file_since_map_count` に数えるファイルは含みません。 |
-| `changed_file_since_map_count` | 上のほかに、マップのコミットと基点のコミットの間で違いのあるファイルの数。選択と全件実行ルールの対象になります。2 つのコミットを比べなかった場合は `null`。比べるのは GitHub Actions と GitLab のアダプターだけで、コミットが記録された使えるマップがある場合に限ります。全件実行で比較に失敗した場合も `null`。 |
+| `changed_file_since_map_count` | 上のほかに、マップのコミットと基点のコミットの間で違いのあるファイルの数。選択と全件実行ルールの対象になります。2 つのコミットを比べなかった場合は `null`。比べるのは GitHub Actions、GitLab、CircleCI のアダプターだけで、コミットが記録された使えるマップがある場合に限ります。全件実行で比較に失敗した場合も `null`。 |
 | `unmatched_file_count` | 予測でテストが見つからなかった変更ファイルの数。予測がない場合は `null`。[テストのない変更ファイル](configuration.md#テストのない変更ファイル)を参照してください。 |
 | `selected_spec_count` | 実行されるテストファイルの数。全件実行では、検出されたすべてのテストファイルを数えます。 |
 | `total_spec_count` | `spec_glob` に一致するテストファイルの数。 |
@@ -22,7 +22,7 @@
 | `map_id` | 圧縮前のマップの JSON の SHA-256 ダイジェスト。[実行履歴](#実行履歴)では、マージ済みのマップをこの ID で保存します。 |
 | `map_commit_sha` | マップの生成に使ったコミット。生成時に CI の外だった場合は `null`。 |
 | `map_generated_at` | フラグメントの生成時刻のうち最も古いもの。わからない場合は `null`。 |
-| `map_run_id` | マップを生成した CI の実行（`GITHUB_RUN_ID` または `CI_PIPELINE_ID`）。すべてのフラグメントが同じ実行を示している場合以外は `null`。 |
+| `map_run_id` | マップを生成した CI の実行（`GITHUB_RUN_ID`、`CI_PIPELINE_ID`、`CIRCLE_PIPELINE_ID` のいずれか）。すべてのフラグメントが同じ実行を示している場合以外は `null`。 |
 | `estimated_seconds`、`total_estimated_seconds`、`time_ratio` | JUnit に基づく、実行されるテストの所要時間、すべてのテストの所要時間、その比率。`--junit-dir` を指定した場合だけ含まれます。 |
 
 ## 実行履歴
@@ -51,7 +51,7 @@ bundle exec rails-tia audit --selection-report tmp/rails_tia/reports/select-*.js
 | `unmapped_specs` | `spec_glob` に一致するテストファイルのうち、変更されたテストファイルを除いて、マップに含まれていないもの。`select_unmapped_specs` が `false` でない限り、予測にはすべて含まれます。マップがない場合や空の場合は `null`。 |
 | `added_failed_specs` | `added_failed_spec_count` で数えたテストファイル、または `null`。 |
 | `changed_files_source` | CI アダプターが変更ファイルを取得した場合は `ci`、`--changed-files-from` では `file`、`--base` では `base`。 |
-| `base_sha` | `changed_files` の起点になるコミット。`--base` では解決した完全な SHA、GitHub Actions と GitLab のアダプターではプルリクエストやマージリクエストの基点。それ以外は `null`。 |
+| `base_sha` | `changed_files` の起点になるコミット。`--base` では解決した完全な SHA、GitHub Actions、GitLab、CircleCI のアダプターではプルリクエストやマージリクエストの基点。それ以外は `null`。 |
 
 デフォルトの `--against selection` では、全件実行ではすべてのテストファイルを含む `selected_specs` と失敗を照合します。`prediction.specs` を監査するには `--against prediction` を使います。この比較には、記録された予測が必要です。
 
@@ -80,6 +80,6 @@ bundle exec rails-tia stats --reports history --since 2026-12-05 --until 2026-12
 | マージリクエストの割合 | `reason_code` ごとの全件実行、強制した実行、予測のエラー。実行された `spec_ratio` と `time_ratio` では、全件実行を 100% として数えます。予測の比率は、予測がある実行を対象にします。パーセンタイルは nearest rank 法で求めます。スイートの規模が安定していれば、実行された比率の平均は、全体として実行された割合に近くなります。 |
 | 監査 | `against` ごとにまとめます。各実行では、変更ごとに最新の監査を数えます。選択 ID が異なるリトライを識別するには、選択レポートも含めてください。含めない場合、`stats` は `prediction_id` を使い、ID がなければコミットと比較対象を使います。見逃しとして数えるのは、`missed_specs` の配列を持つ有効な監査だけです。 |
 | マップ | 期間内の選択から、使われたマップを特定します。部分的なマージや重複したマージを数えないよう、`stats` は古いものも含めたすべてのマージのレポートから各 `map_id` を探します。 |
-| 生成時間 | リトライ後の、CI の実行ごとに最も遅いワーカーの時間。ワーカーは、ジョブ、`CI_NODE_INDEX`、`TEST_ENV_NUMBER` で識別します。[GitHub Actions のマトリックス](github-actions.md#マトリックスでマップを収集する)では、エントリーごとに異なる `CI_NODE_INDEX` を設定してください。 |
+| 生成時間 | リトライ後の、CI の実行ごとに最も遅いワーカーの時間。ワーカーは、ジョブ、[ノード](usage.md#フラグメントをマージする)、`TEST_ENV_NUMBER` で識別します。[GitHub Actions のマトリックス](github-actions.md#マトリックスでマップを収集する)では、エントリーごとに異なる `CI_NODE_INDEX` を設定してください。 |
 
 1 つのリポジトリを共有するアプリケーションのレポートは、別々のディレクトリに保存してください。それらの選択は、CI の実行 ID と変更の組み合わせが同じになることがあり、1 件として数えられてしまいます。

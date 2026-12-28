@@ -69,7 +69,7 @@ Run those paths with your usual runner, for example `bundle exec rspec spec/requ
 
 ## Use it in CI
 
-Publish the map from a successful full-suite job on the default branch. In each pull or merge request, run `bundle exec rails-tia map fetch`, then `bundle exec rails-tia select`. The CI adapter supplies the changed files. Follow the workflow for [GitHub Actions](docs/github-actions.md) or [GitLab CI](docs/gitlab-ci.md).
+Publish the map from a successful full-suite job on the default branch. In each pull or merge request, run `bundle exec rails-tia map fetch`, then `bundle exec rails-tia select`. On CircleCI, the cache takes the place of `map fetch`. The CI adapter supplies the changed files. Follow the workflow for [GitHub Actions](docs/github-actions.md), [GitLab CI](docs/gitlab-ci.md), or [CircleCI](docs/circleci.md).
 
 To try selection before skipping tests, set `RAILS_TIA_FORCE_FULL_RUN=1` and save selection reports with `RAILS_TIA_REPORT_DIR`. Compare the prediction with JUnit failures from the same commit using `audit --against prediction`. Once selection is enabled, use `stats` to track how much of the suite runs and whether full-suite audits find missed failures. See [auditing test selection](docs/audit.md) and [metrics and run history](docs/reports.md).
 

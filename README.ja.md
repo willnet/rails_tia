@@ -69,7 +69,7 @@ spec/services/pricing_spec.rb
 
 ## CI で使う
 
-デフォルトブランチでスイート全体を実行し、成功したジョブからマップを公開します。各プルリクエストやマージリクエストでは `bundle exec rails-tia map fetch` を実行してから `bundle exec rails-tia select` を実行します。変更されたファイルは CI アダプターが取得します。[GitHub Actions](docs/ja/github-actions.md) または [GitLab CI](docs/ja/gitlab-ci.md) のワークフローに従ってください。
+デフォルトブランチでスイート全体を実行し、成功したジョブからマップを公開します。各プルリクエストやマージリクエストでは `bundle exec rails-tia map fetch` を実行してから `bundle exec rails-tia select` を実行します。CircleCI では、`map fetch` の代わりにキャッシュを使います。変更されたファイルは CI アダプターが取得します。[GitHub Actions](docs/ja/github-actions.md)、[GitLab CI](docs/ja/gitlab-ci.md)、[CircleCI](docs/ja/circleci.md) のいずれかのワークフローに従ってください。
 
 テストを省く前に選択を試すには、`RAILS_TIA_FORCE_FULL_RUN=1` を設定し、`RAILS_TIA_REPORT_DIR` で選択のレポートを保存します。同じコミットの JUnit の失敗と予測を `audit --against prediction` で比較できます。選択を有効にした後は、`stats` を使って、スイートのうちどれだけが実行されているか、全件実行の監査で見逃した失敗が見つかっていないかを追跡します。[テスト選択の監査](docs/ja/audit.md)と[メトリクスと実行履歴](docs/ja/reports.md)を参照してください。
 

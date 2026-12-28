@@ -5,6 +5,7 @@ require 'securerandom'
 require 'tempfile'
 require 'time'
 require 'zlib'
+require 'rails_tia/ci_node'
 
 module RailsTia
   class RunReport
@@ -79,10 +80,11 @@ module RailsTia
       data = {
         schema_version: SCHEMA_VERSION, type: @type, report_id: @id, recorded_at: Time.now.utc.iso8601(6),
         rails_tia_version: VERSION, commit_sha: RailsTia.commit_sha,
-        repository: ENV['GITHUB_REPOSITORY'] || ENV['CI_PROJECT_PATH'],
+        repository: ENV['GITHUB_REPOSITORY'] || ENV['CI_PROJECT_PATH'] || circleci_repository,
         run_id: RailsTia.run_id, attempt: ENV['GITHUB_RUN_ATTEMPT'],
-        job: ENV['GITHUB_JOB'] || ENV['CI_JOB_NAME'], job_id: ENV['CI_JOB_ID'],
-        node: ENV['CI_NODE_INDEX'], worker: ENV['TEST_ENV_NUMBER'], pid: Process.pid,
+        job: ENV['GITHUB_JOB'] || ENV['CI_JOB_NAME'] || ENV['CIRCLE_JOB'],
+        job_id: ENV['CI_JOB_ID'] || ENV['CIRCLE_BUILD_NUM'],
+        node: CiNode.index, worker: ENV['TEST_ENV_NUMBER'], pid: Process.pid,
       }.merge(yield)
       data[:timings_seconds] = @timings unless @timings.empty?
       publish(path) { |file| file.write(JSON.generate(data)) }
@@ -93,6 +95,11 @@ module RailsTia
     end
 
     private
+
+    def circleci_repository
+      names = ENV.values_at('CIRCLE_PROJECT_USERNAME', 'CIRCLE_PROJECT_REPONAME')
+      names.join('/') if names.all?
+    end
 
     def archive_map(json)
       id = Digest::SHA256.hexdigest(json)

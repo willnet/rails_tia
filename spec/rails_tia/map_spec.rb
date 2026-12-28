@@ -1,3 +1,6 @@
+require 'open3'
+require 'rbconfig'
+
 RSpec.describe RailsTia::Map do
   describe 'reverse lookup' do
     it 'finds the specs that executed a source file' do
@@ -294,6 +297,26 @@ RSpec.describe RailsTia::Map do
 
         expect(worker.to_a).to eq expected
       end
+    end
+
+    {
+      { 'CIRCLE_NODE_INDEX' => '0', 'CIRCLE_NODE_TOTAL' => '2' } => '0',
+      { 'CIRCLE_NODE_INDEX' => '1', 'CIRCLE_NODE_TOTAL' => '2', 'CI_NODE_INDEX' => '' } => '1',
+      { 'CIRCLE_NODE_INDEX' => '0', 'CIRCLE_NODE_TOTAL' => '1' } => nil,
+      { 'CIRCLE_NODE_INDEX' => '1', 'CIRCLE_NODE_TOTAL' => '2', 'CI_NODE_INDEX' => 'unit-1' } => 'unit-1',
+    }.each do |env, expected|
+      it "identifies the node of a CircleCI container with #{env} as #{expected.inspect}" do
+        expect(described_class.current(env).node).to eq expected
+      end
+    end
+
+    it 'identifies the worker when only the map is loaded' do
+      output, status = Open3.capture2e({ 'CI_NODE_INDEX' => 'unit-0', 'TEST_ENV_NUMBER' => '2' }, RbConfig.ruby,
+                                       '-I', File.expand_path('../../lib', __dir__), '-r', 'rails_tia/map',
+                                       '-e', 'puts RailsTia::Map::Worker.current.to_a')
+
+      expect(status).to be_success, output
+      expect(output.split).to eq %w(unit-0 2)
     end
   end
 end

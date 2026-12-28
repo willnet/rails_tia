@@ -62,15 +62,15 @@ After the run, gather the fragments from every node and process in `map.fragment
 bundle exec rails-tia map merge
 ```
 
-Each fragment records the worker that wrote it: its node from `CI_NODE_INDEX` and its process from `TEST_ENV_NUMBER`. An empty `TEST_ENV_NUMBER`, which parallel_tests uses for its first process, and an unset one both count as process 1. Fragment names start with these values and end with a random part, such as `map-unit-0-2-1f0c9a7e3b5d2486.json.gz`, so fragments from different containers do not overwrite each other. To customize paths, set `RAILS_TIA_FRAGMENT_PATH` per worker or pass `--fragments DIR` and `--output PATH` to `map merge`. Fragments recorded at different commits fail the merge. See [failed and interrupted runs](#failed-and-interrupted-runs) for what the map records when tests fail.
+Each fragment records the worker that wrote it: its node from `CI_NODE_INDEX` and its process from `TEST_ENV_NUMBER`. In a CircleCI job with `parallelism`, the node defaults to `CIRCLE_NODE_INDEX`. An empty `TEST_ENV_NUMBER`, which parallel_tests uses for its first process, and an unset one both count as process 1. Fragment names start with these values and end with a random part, such as `map-unit-0-2-1f0c9a7e3b5d2486.json.gz`, so fragments from different containers do not overwrite each other. To customize paths, set `RAILS_TIA_FRAGMENT_PATH` per worker or pass `--fragments DIR` and `--output PATH` to `map merge`. Fragments recorded at different commits fail the merge. See [failed and interrupted runs](#failed-and-interrupted-runs) for what the map records when tests fail.
 
-For parallel collection, tell `map merge` which workers to expect. `--expect-nodes` takes a comma-separated list of `CI_NODE_INDEX` values, and `--expect-processes N` expects processes 1 through N on each node. Without `--expect-nodes`, the fragments must come from processes without `CI_NODE_INDEX`, and without `--expect-processes`, each node must run one process.
+For parallel collection, tell `map merge` which workers to expect. `--expect-nodes` takes a comma-separated list of nodes, and `--expect-processes N` expects processes 1 through N on each node. Without `--expect-nodes`, the fragments must come from processes without a node, and without `--expect-processes`, each node must run one process.
 
 ```bash
 bundle exec rails-tia map merge --expect-nodes unit-0,unit-1,system-0 --expect-processes 2
 ```
 
-The merge fails without writing a map if a fragment is missing, comes from an unexpected or repeated worker, records no worker, contains no test files, or comes from another commit or CI run. In CI, where `GITHUB_SHA` or `CI_COMMIT_SHA` and `GITHUB_RUN_ID` or `CI_PIPELINE_ID` are set, every fragment must match the merging job's commit and run, so merge in the same CI run as the workers. Outside CI, the fragments only need to match each other. An incomplete fragment still counts as present and makes the merged map incomplete. In a GitLab map job, the [GitLab checks](gitlab-ci.md#map-job) also run and reject it.
+The merge fails without writing a map if a fragment is missing, comes from an unexpected or repeated worker, records no worker, contains no test files, or comes from another commit or CI run. In GitHub Actions, GitLab CI, and CircleCI, which identify the commit and run in environment variables, every fragment must match the merging job's commit and run, so merge in the same CI run as the workers. Outside CI, the fragments only need to match each other. An incomplete fragment still counts as present and makes the merged map incomplete. In a GitLab map job, the [GitLab checks](gitlab-ci.md#map-job) also run and reject it.
 
 After the first merge, run `bundle exec rails-tia doctor` to check your configuration, test discovery, map freshness, CI adapter, and static mappings. If a fresh map omits discovered test files, the map check still passes and reports the count and the first five paths. Selection includes these files [every time](#test-files-missing-from-the-map), so check that `spec_glob` matches the tests that the map job runs.
 
@@ -179,7 +179,7 @@ bundle exec rails-tia select --changed-files-from changed-files.txt
 
 Use `--base REV` to compare a commit directly with the checkout (`git diff REV HEAD`). Any local revision works, including a tag or `HEAD~3`. If a full SHA is missing, rails_tia fetches it from `origin`, preserving shallow clones. This comparison needs no common ancestor. Choose either `--base` or `--changed-files-from` per invocation.
 
-For applications in a repository subdirectory, `--base` restricts the diff to the project root (the working directory or `--root`) and returns paths relative to it. The GitHub Actions and GitLab adapters also return changes outside the project root, with paths from the top of the repository.
+For applications in a repository subdirectory, `--base` restricts the diff to the project root (the working directory or `--root`) and returns paths relative to it. The GitHub Actions, GitLab, and CircleCI adapters also return changes outside the project root, with paths from the top of the repository.
 
 ### Test files missing from the map
 
@@ -195,10 +195,11 @@ A map collected from part of the suite, for example on your machine, selects eve
 
 ## CI integration
 
-GitLab selects tests on `merge_request_event` and GitHub Actions on `pull_request`. Other events run the full suite. The Git adapter, `--changed-files-from`, and `--base` select tests regardless of event. For map publishing and retrieval, see the guide for your CI service.
+GitLab selects tests on `merge_request_event`, GitHub Actions on `pull_request`, and CircleCI on branches [with a pull request](circleci.md#which-pipelines-select-specs). Other events run the full suite. The Git adapter, `--changed-files-from`, and `--base` select tests regardless of event. For map publishing and retrieval, see the guide for your CI service.
 
 - [GitLab CI](gitlab-ci.md)
 - [GitHub Actions](github-actions.md)
+- [CircleCI](circleci.md)
 
 ## Tracking and limitations
 

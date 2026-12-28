@@ -4,6 +4,7 @@ require 'set'
 require 'stringio'
 require 'time'
 require 'zlib'
+require 'rails_tia/ci_node'
 
 module RailsTia
   # Map spec files to the source files they execute.
@@ -22,9 +23,8 @@ module RailsTia
     # for its first process, so that process and a run without parallel_tests both count as process 1.
     Worker = Struct.new(:node, :process) do
       def self.current(env = ENV)
-        node = env['CI_NODE_INDEX'].to_s
         process = env['TEST_ENV_NUMBER'].to_s
-        new(node.empty? ? nil : node, process.empty? ? '1' : process)
+        new(CiNode.index(env), process.empty? ? '1' : process)
       end
 
       def to_s

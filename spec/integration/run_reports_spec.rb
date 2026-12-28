@@ -70,6 +70,24 @@ RSpec.describe 'CI run reports' do
     )
   end
 
+  it 'identifies the CircleCI job that wrote a report' do
+    FileUtils.mkdir_p(File.join(@root, 'spec'))
+    File.write(File.join(@root, 'spec/a_spec.rb'), "RSpec.describe('a') { it { expect(true).to be true } }")
+    others = %w(GITHUB_SHA GITHUB_RUN_ID GITHUB_RUN_ATTEMPT GITHUB_REPOSITORY GITHUB_JOB CI_PROJECT_PATH CI_PIPELINE_ID
+                CI_JOB_NAME CI_JOB_ID CI_NODE_INDEX).to_h { |name| [name, nil] }
+
+    _, err, status = run_ruby(%w(-rrails_tia/boot -S rspec --require rails_tia/formatter --format RailsTia::Formatter),
+                              others.merge('CIRCLE_SHA1' => 'circle-sha', 'CIRCLE_PIPELINE_ID' => 'pipeline-1',
+                                           'CIRCLE_PROJECT_USERNAME' => 'example', 'CIRCLE_PROJECT_REPONAME' => 'app',
+                                           'CIRCLE_JOB' => 'map', 'CIRCLE_BUILD_NUM' => '123',
+                                           'CIRCLE_NODE_INDEX' => '1', 'CIRCLE_NODE_TOTAL' => '2'))
+    expect(status).to be_success, err
+    expect(records('map_worker').values.fetch(0)).to include(
+      'commit_sha' => 'circle-sha', 'run_id' => 'pipeline-1', 'repository' => 'example/app',
+      'job' => 'map', 'job_id' => '123', 'node' => '1',
+    )
+  end
+
   it 'links measured worker output, a replayable map, a selection and a full-suite audit' do
     FileUtils.mkdir_p(File.join(@root, 'spec'))
     File.write(File.join(@root, 'answer.rb'), "def answer\n  6 * 7\nend\n")

@@ -11,7 +11,7 @@ If no map exists at `map.path`, all four `map_*` fields are `null`.
 | `reason_code` | `not_merge_request`, `missing_map`, `incomplete_map`, `stale_map`, `label`, `title`, `commit_message`, `changed_file_limit`, `path`, `added_since_map`, or `forced` for a full run, otherwise `null`. |
 | `own_reason_code` | The `reason_code` that the merge or pull request's own changes would give, ignoring `RAILS_TIA_FORCE_FULL_RUN`. `null` if no rule matches them on their own. If `reason_code` is `path` or `changed_file_limit` and this is `null`, the rule would not have matched without the changes between the map commit and the base commit. `added_since_map` depends only on those changes, so it never appears here. |
 | `changed_file_count` | Number of changed files, without those in `changed_file_since_map_count`. |
-| `changed_file_since_map_count` | Number of other files that differ between the map commit and the base commit. Selection and full-run rules cover them too. `null` when the commits were not compared. Only the GitHub Actions and GitLab adapters compare them, and only for a usable map that records its commit. Also `null` if the comparison failed during a full run. |
+| `changed_file_since_map_count` | Number of other files that differ between the map commit and the base commit. Selection and full-run rules cover them too. `null` when the commits were not compared. Only the GitHub Actions, GitLab, and CircleCI adapters compare them, and only for a usable map that records its commit. Also `null` if the comparison failed during a full run. |
 | `unmatched_file_count` | Number of changed files for which the prediction found no test, or `null` without a prediction. See [changed files without tests](configuration.md#changed-files-without-tests). |
 | `selected_spec_count` | Number of test files that run. A full run counts every discovered test file. |
 | `total_spec_count` | Number of test files matching `spec_glob`. |
@@ -22,7 +22,7 @@ If no map exists at `map.path`, all four `map_*` fields are `null`.
 | `map_id` | SHA-256 digest of the uncompressed map JSON. The [run history](#run-history) archives merged maps under this ID. |
 | `map_commit_sha` | Commit used to generate the map, or `null` outside CI at generation time. |
 | `map_generated_at` | Oldest fragment generation time, or `null` if unavailable. |
-| `map_run_id` | Generating CI run (`GITHUB_RUN_ID` or `CI_PIPELINE_ID`), or `null` unless all fragments identify the same run. |
+| `map_run_id` | Generating CI run (`GITHUB_RUN_ID`, `CI_PIPELINE_ID`, or `CIRCLE_PIPELINE_ID`), or `null` unless all fragments identify the same run. |
 | `estimated_seconds`, `total_estimated_seconds`, `time_ratio` | JUnit-based durations of the tests that run and of all tests, and their ratio. Present only with `--junit-dir`. |
 
 ## Run history
@@ -51,7 +51,7 @@ Selection reports include the [selection metrics](#selection-metrics) and the fo
 | `unmapped_specs` | Test files matching `spec_glob` that the map does not list, apart from changed test files. The prediction includes all of them unless `select_unmapped_specs` is `false`. `null` when the map is missing or empty. |
 | `added_failed_specs` | The test files counted by `added_failed_spec_count`, or `null`. |
 | `changed_files_source` | `ci` when the CI adapter supplied the changed files, `file` for `--changed-files-from`, or `base` for `--base`. |
-| `base_sha` | The commit that `changed_files` starts from: the full SHA that `--base` resolved to, or the pull or merge request's baseline with the GitHub Actions or GitLab adapter. Otherwise `null`. |
+| `base_sha` | The commit that `changed_files` starts from: the full SHA that `--base` resolved to, or the pull or merge request's baseline with the GitHub Actions, GitLab, or CircleCI adapter. Otherwise `null`. |
 
 The default, `--against selection`, checks failures against `selected_specs`, which includes every test file on a full run. Use `--against prediction` to audit `prediction.specs`. This comparison requires a recorded prediction.
 
@@ -80,6 +80,6 @@ The period includes `--since` and excludes `--until`, using each CI run's latest
 | Merge request rates | Full runs by `reason_code`, forced runs, and prediction errors. Executed `spec_ratio` and `time_ratio` count a full run as 100%. Predicted ratios cover runs with a prediction. Percentiles use nearest rank. The executed mean approximates the overall share run when suite size is stable. |
 | Audits | Grouped by `against`. Each run counts the latest audit per change. Include selection reports to identify retries across selection IDs. Without them, `stats` uses `prediction_id`, or commit and comparison target if the ID is missing. Only valid audits with a `missed_specs` array contribute misses. |
 | Maps | Selections in the period identify the maps used. `stats` looks up each `map_id` across all merge reports, including older ones, to avoid counting partial or repeated merges. |
-| Generation time | The slowest worker per CI run after retries. Workers are identified by job, `CI_NODE_INDEX`, and `TEST_ENV_NUMBER`. Set a distinct `CI_NODE_INDEX` for each [GitHub Actions matrix entry](github-actions.md#collect-a-map-across-a-matrix). |
+| Generation time | The slowest worker per CI run after retries. Workers are identified by job, [node](usage.md#merge-the-fragments), and `TEST_ENV_NUMBER`. Set a distinct `CI_NODE_INDEX` for each [GitHub Actions matrix entry](github-actions.md#collect-a-map-across-a-matrix). |
 
 Keep reports for applications sharing a repository in separate directories. Their selections can share both a CI run ID and a change set and would count as one.

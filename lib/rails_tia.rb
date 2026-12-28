@@ -21,11 +21,13 @@ module RailsTia
     # Record the commit used to generate the map for freshness checks
     # and for investigating missed predictions.
     def commit_sha
-      ENV['CI_COMMIT_SHA'] || ENV['GITHUB_SHA']
+      ENV['CI_COMMIT_SHA'] || ENV['GITHUB_SHA'] || ENV['CIRCLE_SHA1']
     end
 
+    # On CircleCI, rerunning failed jobs starts another workflow in the same pipeline. The workflow ID would therefore
+    # tell apart the fragments that were collected before and after the rerun.
     def run_id
-      ENV['GITHUB_RUN_ID'] || ENV['CI_PIPELINE_ID']
+      ENV['GITHUB_RUN_ID'] || ENV['CI_PIPELINE_ID'] || ENV['CIRCLE_PIPELINE_ID']
     end
   end
 end
