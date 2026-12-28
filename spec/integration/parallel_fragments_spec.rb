@@ -20,6 +20,7 @@ RSpec.describe 'Fragments from parallel processes in several containers' do
       RSpec.describe('#{name}') { it('works') { expect(Value.call).to eq(42) } }
     RUBY
     env = { 'CI_NODE_INDEX' => node, 'TEST_ENV_NUMBER' => process, 'RAILS_TIA_CONFIG' => nil,
+            'CIRCLE_NODE_INDEX' => nil, 'CIRCLE_NODE_TOTAL' => nil,
             'RAILS_TIA_FRAGMENT_PATH' => nil, 'RAILS_TIA_REPORT_DIR' => nil, **overrides.transform_keys(&:to_s) }
     output, status = Open3.capture2e(env, RbConfig.ruby, '-I', File.expand_path('../../lib', __dir__),
                                      '-rrails_tia/boot', '-S', 'rspec', '--require', 'rails_tia/formatter',
