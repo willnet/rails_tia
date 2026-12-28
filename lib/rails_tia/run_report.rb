@@ -5,6 +5,7 @@ require 'securerandom'
 require 'tempfile'
 require 'time'
 require 'zlib'
+require 'rails_tia/ci_node'
 
 module RailsTia
   class RunReport
@@ -83,7 +84,7 @@ module RailsTia
         run_id: RailsTia.run_id, attempt: ENV['GITHUB_RUN_ATTEMPT'],
         job: ENV['GITHUB_JOB'] || ENV['CI_JOB_NAME'] || ENV['CIRCLE_JOB'],
         job_id: ENV['CI_JOB_ID'] || ENV['CIRCLE_BUILD_NUM'],
-        node: RailsTia.node_index, worker: ENV['TEST_ENV_NUMBER'], pid: Process.pid,
+        node: CiNode.index, worker: ENV['TEST_ENV_NUMBER'], pid: Process.pid,
       }.merge(yield)
       data[:timings_seconds] = @timings unless @timings.empty?
       publish(path) { |file| file.write(JSON.generate(data)) }

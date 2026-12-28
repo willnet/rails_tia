@@ -1,3 +1,6 @@
+require 'open3'
+require 'rbconfig'
+
 RSpec.describe RailsTia::Map do
   describe 'reverse lookup' do
     it 'finds the specs that executed a source file' do
@@ -305,6 +308,15 @@ RSpec.describe RailsTia::Map do
       it "identifies the node of a CircleCI container with #{env} as #{expected.inspect}" do
         expect(described_class.current(env).node).to eq expected
       end
+    end
+
+    it 'identifies the worker when only the map is loaded' do
+      output, status = Open3.capture2e({ 'CI_NODE_INDEX' => 'unit-0', 'TEST_ENV_NUMBER' => '2' }, RbConfig.ruby,
+                                       '-I', File.expand_path('../../lib', __dir__), '-r', 'rails_tia/map',
+                                       '-e', 'puts RailsTia::Map::Worker.current.to_a')
+
+      expect(status).to be_success, output
+      expect(output.split).to eq %w(unit-0 2)
     end
   end
 end
