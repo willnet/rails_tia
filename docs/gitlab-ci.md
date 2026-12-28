@@ -68,7 +68,9 @@ If the map comes from another commit than the baseline, `select` also covers the
 
 The more commits separate the map from the baseline, the more often the full suite runs. Generate a map for every push to the target branch if you can, and not only on a schedule. The [selection metrics](reports.md#selection-metrics) show which runs these changes caused.
 
-`select` fetches the map commit from `origin` if the clone lacks it, and fails if it cannot. To split the selected specs across parallel jobs, run `map fetch` and `select` in one job and pass its output to the others. Otherwise the jobs could use different maps and split different selections.
+`select` fetches the map commit from `origin` if the clone lacks it. If it cannot, `select` fails unless another rule, such as a full-run label, already requires the full suite. In that case it requests the full run without a prediction and records the reason in [`prediction_error`](reports.md#run-history).
+
+To split the selected specs across parallel jobs, run `map fetch` and `select` in one job and pass its output to the others. Otherwise the jobs could use different maps and split different selections.
 
 ## How `map fetch` chooses a pipeline
 
