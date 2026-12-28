@@ -3,6 +3,7 @@ require 'stringio'
 require 'time'
 require 'tmpdir'
 require 'zip'
+require 'rails_tia/ci/commit_diff'
 require 'rails_tia/ci/git'
 require 'rails_tia/ci/map_comparison'
 require 'rails_tia/http'
@@ -77,7 +78,7 @@ module RailsTia
       private
 
       def missing_map_commit_hint
-        'If the clone lacks the map commit, run map fetch in the same checkout or fetch the commit before running select.'
+        'run map fetch in the same checkout or fetch the commit before running select'
       end
 
       def base_commit

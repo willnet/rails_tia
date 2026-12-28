@@ -46,7 +46,7 @@ module RailsTia
       private
 
       def missing_map_commit_hint
-        'If the clone lacks the map commit, run select in a job that can fetch it from origin.'
+        'run select in a job that can fetch it from origin'
       end
 
       def base_commit

@@ -11,7 +11,7 @@ If no map exists at `map.path`, all four `map_*` fields are `null`.
 | `reason_code` | `not_merge_request`, `missing_map`, `incomplete_map`, `stale_map`, `label`, `title`, `commit_message`, `changed_file_limit`, `path`, `added_since_map`, or `forced` for a full run, otherwise `null`. |
 | `own_reason_code` | The `reason_code` that the merge or pull request's own changes would give, ignoring `RAILS_TIA_FORCE_FULL_RUN`. `null` if no rule matches them on their own. If `reason_code` is `path` or `changed_file_limit` and this is `null`, the rule would not have matched without the changes between the map commit and the base commit. `added_since_map` depends only on those changes, so it never appears here. |
 | `changed_file_count` | Number of changed files, without those in `changed_file_since_map_count`. |
-| `changed_file_since_map_count` | Number of other files that differ between the map commit and the base commit. Selection and full-run rules cover them too. `null` when the commits were not compared. Only the GitHub Actions and CircleCI adapters compare them, and only for a usable map that records its commit. Also `null` if the comparison failed during a full run. |
+| `changed_file_since_map_count` | Number of other files that differ between the map commit and the base commit. Selection and full-run rules cover them too. `null` when the commits were not compared. Only the GitHub Actions, GitLab, and CircleCI adapters compare them, and only for a usable map that records its commit. Also `null` if the comparison failed during a full run. |
 | `unmatched_file_count` | Number of changed files for which the prediction found no test, or `null` without a prediction. See [changed files without tests](configuration.md#changed-files-without-tests). |
 | `selected_spec_count` | Number of test files that run. A full run counts every discovered test file. |
 | `total_spec_count` | Number of test files matching `spec_glob`. |
@@ -51,7 +51,7 @@ Selection reports include the [selection metrics](#selection-metrics) and the fo
 | `unmapped_specs` | Test files matching `spec_glob` that the map does not list, apart from changed test files. The prediction includes all of them unless `select_unmapped_specs` is `false`. `null` when the map is missing or empty. |
 | `added_failed_specs` | The test files counted by `added_failed_spec_count`, or `null`. |
 | `changed_files_source` | `ci` when the CI adapter supplied the changed files, `file` for `--changed-files-from`, or `base` for `--base`. |
-| `base_sha` | The commit that `changed_files` starts from: the full SHA that `--base` resolved to, or the pull request's baseline with the GitHub Actions or CircleCI adapter. Otherwise `null`. |
+| `base_sha` | The commit that `changed_files` starts from: the full SHA that `--base` resolved to, or the pull or merge request's baseline with the GitHub Actions, GitLab, or CircleCI adapter. Otherwise `null`. |
 
 The default, `--against selection`, checks failures against `selected_specs`, which includes every test file on a full run. Use `--against prediction` to audit `prediction.specs`. This comparison requires a recorded prediction.
 

@@ -55,6 +55,23 @@ The job token cannot read merge request diffs, so `select` gets changed files fr
 
 `select` compares `CI_COMMIT_SHA` with the first set value of `CI_MERGE_REQUEST_PIPELINE_BASE_SHA`, `CI_MERGE_REQUEST_TARGET_BRANCH_SHA`, and `CI_MERGE_REQUEST_DIFF_BASE_SHA`. In merged results pipelines, this excludes changes other merge requests merged into the target branch. If the base commit is missing, `select` fetches it from `origin`. A shallow clone (`GIT_DEPTH`) fetches that commit alone and stays shallow. Renames count as changes to both paths, and deleted paths are included.
 
+For an application in a subdirectory of the repository, paths are relative to that directory. Changes outside it keep their paths from the top of the repository, so a full-run path such as `.gitlab-ci.yml` matches the repository's file.
+
+### Changes since the map
+
+If the map comes from another commit than the baseline, `select` also covers the files that differ between the two.
+
+- [Full-run rules](configuration.md#full-run-rules) apply to those files too.
+- If the baseline has a file that the map commit lacks, the full suite runs, because the map cannot tell which specs use that file. A renamed file counts as a new one, and files outside the project directory count too. Specs and files matching [`unrelated_paths`](configuration.md#changed-files-without-tests) are exempt, so list the parts of the repository that your tests never use, such as `docs/**/*` or another application.
+- If the target branch edited a file that specs read as data, such as a YAML list of classes to load, selection can miss a spec that gained a dependency through it. Cover the file with a [static mapping](configuration.md#static-mappings) or a full-run path.
+- `--changed-files-from` and `--base` skip this comparison.
+
+The more commits separate the map from the baseline, the more often the full suite runs. Generate a map for every push to the target branch if you can, and not only on a schedule. The [selection metrics](reports.md#selection-metrics) show which runs these changes caused.
+
+`select` fetches the map commit from `origin` if the clone lacks it. If it cannot, `select` fails unless another rule, such as a full-run label, already requires the full suite. In that case it requests the full run without a prediction and records the reason in [`prediction_error`](reports.md#run-history).
+
+To split the selected specs across parallel jobs, run `map fetch` and `select` in one job and pass its output to the others. Otherwise the jobs could use different maps and split different selections.
+
 ## How `map fetch` chooses a pipeline
 
 Fetch checks the newest `map_pipeline_candidates` pipelines (default 10) for the configured ref and sources. It uses the first whose map jobs all succeeded and whose maps validate, even if the pipeline later failed or was canceled. Selection records the source pipeline ID as `map_run_id` in the [selection metrics](reports.md#selection-metrics).

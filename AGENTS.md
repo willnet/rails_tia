@@ -35,6 +35,7 @@ See the [design notes](docs/design.md) for the reasons behind these constraints.
 - Distinguish a successful empty selection, a full-run fallback, and an error. Propagate errors when authentication or diff retrieval fails.
 - For parallel maps, check that the fragments from all nodes and processes are present and consistent. Preserve the existing merged map if retrieval fails.
 - Keep `select` output to one path per line or a single line containing the full-run token. Send diagnostics to standard error.
+- Keep the GitHub Actions and GitLab adapters' behavior the same unless a difference comes from the CI service itself. Document the reason for each difference in the design notes.
 - Audit predictions against full-suite results. Failures in omitted specs are only observable when those specs run.
 
 ## Commit messages
