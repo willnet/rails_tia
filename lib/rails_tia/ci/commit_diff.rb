@@ -20,9 +20,10 @@ module RailsTia
       end
 
       # List the files changed anywhere in the repository, with paths from its top.
-      def repository_files(base, head)
+      def repository_files(base, head, only_added: false)
         fetch_commit(base)
-        git('-c', 'diff.relative=false', 'diff', '--name-only', '--no-renames', '-z', base, head, '--').split("\0")
+        filter = only_added ? ['--diff-filter=A'] : []
+        git('-c', 'diff.relative=false', 'diff', '--name-only', '--no-renames', *filter, '-z', base, head, '--').split("\0")
       end
 
       # Convert paths from the top of the repository to project paths. Files outside the project keep their paths.
@@ -45,18 +46,21 @@ module RailsTia
         raise RailsTia::Error, "Cannot resolve #{revision.inspect} to a commit: #{detail}"
       end
 
-      private
-
+      # Fetch a commit that the clone lacks. A caller that must not rely on origin passes a URL, and the credentials
+      # for it in env, which unlike arguments and .git/config leaves them out of process lists and later steps.
+      #
       # --depth would turn a complete clone into a shallow one, so it is used only when the clone is already shallow.
-      def fetch_commit(sha)
+      def fetch_commit(sha, remote: 'origin', env: {})
         return if git_succeeds?('cat-file', '-e', "#{sha}^{commit}")
 
         depth = git('rev-parse', '--is-shallow-repository').strip == 'true' ? ['--depth=1'] : []
-        git('fetch', '--no-tags', '--quiet', *depth, 'origin', sha)
+        git('fetch', '--no-tags', '--quiet', *depth, remote, sha, env: env)
       end
 
-      def git(*arguments)
-        stdout, stderr, status = Open3.capture3('git', *arguments, chdir: @root)
+      private
+
+      def git(*arguments, env: {})
+        stdout, stderr, status = Open3.capture3(env, 'git', *arguments, chdir: @root)
         raise Git::CommandError, "Command failed: git #{arguments.join(' ')}: #{stderr.strip}" unless status.success?
 
         stdout

@@ -8,8 +8,8 @@
 | --- | --- |
 | `full_run` | `select` が `full_run_token` を出力したかどうか。 |
 | `reason` | スイート全体を実行する理由。テストを選択した場合は `null`。 |
-| `reason_code` | 全件実行では `not_merge_request`、`missing_map`、`stale_map`、`label`、`title`、`commit_message`、`changed_file_limit`、`path`、`forced` のいずれか。それ以外は `null`。 |
-| `own_reason_code` | `RAILS_TIA_FORCE_FULL_RUN` を無視し、マージリクエストやプルリクエスト自身の変更だけで判定した場合の `reason_code`。その変更だけで一致するルールがなければ `null`。`reason_code` が `path` か `changed_file_limit` で、この値が `null` なら、マップのコミットと基点のコミットの間の変更がなければ、そのルールには一致しませんでした。 |
+| `reason_code` | 全件実行では `not_merge_request`、`missing_map`、`stale_map`、`label`、`title`、`commit_message`、`changed_file_limit`、`path`、`added_since_map`、`forced` のいずれか。それ以外は `null`。 |
+| `own_reason_code` | `RAILS_TIA_FORCE_FULL_RUN` を無視し、マージリクエストやプルリクエスト自身の変更だけで判定した場合の `reason_code`。その変更だけで一致するルールがなければ `null`。`reason_code` が `path` か `changed_file_limit` で、この値が `null` なら、マップのコミットと基点のコミットの間の変更がなければ、そのルールには一致しませんでした。`added_since_map` はその間の変更だけで決まるため、この値になることはありません。 |
 | `changed_file_count` | 変更ファイルの数。`changed_file_since_map_count` に数えるファイルは含みません。 |
 | `changed_file_since_map_count` | 上のほかに、マップのコミットと基点のコミットの間で違いのあるファイルの数。選択と全件実行ルールの対象になります。2 つのコミットを比べなかった場合は `null`。比べるのは GitHub Actions アダプターだけで、コミットが記録された使えるマップがある場合に限ります。全件実行で比較に失敗した場合も `null`。 |
 | `unmatched_file_count` | 予測でテストが見つからなかった変更ファイルの数。予測がない場合は `null`。[テストのない変更ファイル](configuration.md#テストのない変更ファイル)を参照してください。 |
@@ -41,6 +41,7 @@ bundle exec rails-tia audit --selection-report tmp/rails_tia/reports/select-*.js
 | `selected_specs` | 実行されるテストファイル。全件実行では、検出されたすべてのテストファイルを列挙します。 |
 | `changed_files` | `changed_file_count` に数えたファイル。 |
 | `changed_files_since_map` | `changed_file_since_map_count` に数えたファイル。または `null`。 |
+| `added_files_since_map` | 基点のコミットにあり、マップのコミットにないファイル。`changed_files` に含まれるものも載せます。`changed_files_since_map` が `null` の場合は `null`。 |
 | `forced` | `RAILS_TIA_FORCE_FULL_RUN`（`1` または `true`）で全件実行を強制したかどうか。他のルールにも一致した場合、`reason_code` にはそのルールが入ります。 |
 | `prediction` | 全件実行ルールを無視した場合にマップが選択するテスト。`specs`、`spec_count`、`spec_ratio` と、`--junit-dir` を指定した場合は `time_ratio` を含みます。テストを選択した場合は `selected_specs` と一致します。マップがない場合、stale な場合、マージリクエストの外の場合、計算に失敗した場合は `null` です。 |
 | `prediction_error` | 全件実行で、予測の計算か、そのためのマップのコミットと基点のコミットの比較に失敗した理由。それ以外は `null`。全件実行はそのまま続きます。 |

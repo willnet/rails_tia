@@ -139,6 +139,7 @@ module RailsTia
       report&.write do
         data.merge(
           'changed_files' => result.sources, 'changed_files_since_map' => result.sources_since_map,
+          'added_files_since_map' => context.added_files_since_map,
           'selected_specs' => result.specs,
           'forced' => result.forced?, 'matches' => result.matches, 'unmatched_files' => result.unmatched_files,
           'unmapped_specs' => metrics.unmapped_specs,
@@ -446,7 +447,10 @@ module RailsTia
       reason_code, = Fallback.new(config: config, map: map).decision(context)
       return if map.commit_sha.nil? || Predictor::UNPREDICTABLE_REASONS.include?(reason_code)
 
-      context.changed_files_since_map = adapter.changed_files_since_map(map.commit_sha)
+      changed = adapter.changed_files_since_map(map.commit_sha)
+      added = adapter.added_files_since_map(map.commit_sha)
+      context.changed_files_since_map = changed
+      context.added_files_since_map = added
     rescue StandardError => e
       # Every spec runs regardless once a rule matches, so only the prediction depends on the comparison.
       raise unless reason_code
