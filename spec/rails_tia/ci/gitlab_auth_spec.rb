@@ -44,6 +44,11 @@ RSpec.describe 'GitLab API authentication' do
     (code == '401' ? Net::HTTPUnauthorized : Net::HTTPForbidden).new('1.1', code, 'Denied')
   end
 
+  def not_found(message)
+    Net::HTTPNotFound.new('1.1', '404', 'Not Found')
+      .tap { |response| allow(response).to receive(:body).and_return(JSON.generate('message' => message)) }
+  end
+
   it 'sends only the job token and ignores a leftover RAILS_TIA_GITLAB_TOKEN' do
     requests = stub_gitlab { ok('[]') }
 
@@ -63,7 +68,7 @@ RSpec.describe 'GitLab API authentication' do
 
   [['401', /denied: 401/], ['403', /denied: 403/], ['404', /not found: 404/]].each do |code, status|
     it "explains the GitLab version and permissions when listing pipelines returns #{code}" do
-      stub_gitlab { code == '404' ? Net::HTTPNotFound.new('1.1', '404', 'Not Found') : denied(code) }
+      stub_gitlab { code == '404' ? not_found('404 Project Not Found') : denied(code) }
 
       expect { expect(cli('map', 'fetch')).to eq(1) }
         .to output(a_string_matching(status).and(a_string_including('GitLab 18.3', 'READ_PIPELINES and READ_JOBS'))).to_stderr
@@ -93,6 +98,43 @@ RSpec.describe 'GitLab API authentication' do
         .to output(a_string_including("Cannot fetch artifacts for rails_tia_map: GET https://gitlab.example.test/api/v4/projects/42/jobs/1/artifacts denied: #{code}",
                                       'GitLab 18.3')).to_stderr
       expect(File.binread(@config.map_path)).to eq(@original_map)
+    end
+  end
+
+  context 'when an artifact download returns 404' do
+    # Two pipelines with one map job each.
+    def stub_artifacts(message)
+      stub_gitlab do |path|
+        if path.include?('/pipelines?') then ok('[{"id":101},{"id":100}]')
+        elsif path.include?('/jobs?')
+          ok(%([{"id":#{path[%r{/pipelines/(\d+)/}, 1]},"name":"rails_tia_map","status":"success","artifacts_file":{"filename":"artifacts.zip"}}]))
+        else not_found(message)
+        end
+      end
+    end
+
+    def downloads(requests) = requests.map(&:path).grep(%r{/artifacts})
+
+    ['', "    map_artifact_path: tmp/rails_tia/node-map.json.gz\n"].each do |option|
+      it "names the required plan and tries no other pipeline if GitLab hides the project (#{option.strip.inspect})" do
+        File.write(File.join(@root, '.rails_tia.yml'), option, mode: 'a')
+        requests = stub_artifacts('404 Project Not Found')
+
+        expect { expect(cli('map', 'fetch')).to eq(1) }
+          .to output(a_string_matching(/^\[rails_tia\] Cannot fetch .*rails_tia_map: GET .* not found: 404 Not Found\. rails_tia requires GitLab Premium or Ultimate/)).to_stderr
+        expect(downloads(requests).size).to eq(1)
+        expect(File.binread(@config.map_path)).to eq(@original_map)
+      end
+
+      it "skips the pipelines if only the artifacts are missing (#{option.strip.inspect})" do
+        File.write(File.join(@root, '.rails_tia.yml'), option, mode: 'a')
+        requests = stub_artifacts('404 Not Found')
+
+        expect { expect(cli('map', 'fetch')).to eq(0) }
+          .to output(a_string_including('No usable map in the 2 map-generation pipelines checked')
+            .and(a_string_matching(/\A(?!.*Premium)/m))).to_stderr
+        expect(downloads(requests).size).to eq(2)
+      end
     end
   end
 

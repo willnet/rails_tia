@@ -23,7 +23,15 @@ module RailsTia
 
     # Indicates a missing artifact, such as an expired artifact or a nonexistent process filename.
     # Distinguish this from transient transport failures when deciding whether to stop fetching.
-    class NotFound < Error; end
+    class NotFound < Error
+      # The response body, in which an API can tell why it answered 404.
+      attr_reader :body
+
+      def initialize(message = nil, body: nil)
+        super(message)
+        @body = body
+      end
+    end
     class Gone < Error; end
     # 401 or 403: the credentials were rejected or lack permission.
     class Denied < Error; end
@@ -66,7 +74,9 @@ module RailsTia
     private
 
     def check_response!(uri, response)
-      raise NotFound, "GET #{uri} not found: #{response.code} #{response.message}" if response.is_a?(Net::HTTPNotFound)
+      if response.is_a?(Net::HTTPNotFound)
+        raise NotFound.new("GET #{uri} not found: #{response.code} #{response.message}", body: response.body)
+      end
       raise Gone, "GET #{uri} gone: #{response.code} #{response.message}" if response.is_a?(Net::HTTPGone)
       if response.is_a?(Net::HTTPUnauthorized) || response.is_a?(Net::HTTPForbidden)
         raise Denied, "GET #{uri} denied: #{response.code} #{response.message}"

@@ -28,6 +28,10 @@ RSpec.describe RailsTia::Http do
     Net::HTTPFound.new('1.1', '302', 'Found').tap { |response| response['location'] = location }
   end
 
+  def not_found(body)
+    Net::HTTPNotFound.new('1.1', '404', 'Not Found').tap { |response| allow(response).to receive(:body).and_return(body) }
+  end
+
   it 'follows a CDN redirect without forwarding the token to another origin' do
     requests = stub_responses(
       'https://gitlab.example.test/api/v4/jobs/1/artifacts' => -> { redirect('https://cdn.example.test/a.zip?sig=x') },
@@ -81,7 +85,7 @@ RSpec.describe RailsTia::Http do
     it 'reports failures with the original request URL and writes no file' do
       stub_responses(
         'https://gitlab.example.test/api/v4/jobs/1/artifacts/map.json.gz' => -> { redirect('https://cdn.example.test/m?sig=x') },
-        'https://cdn.example.test/m?sig=x' => -> { Net::HTTPNotFound.new('1.1', '404', 'Not Found') },
+        'https://cdn.example.test/m?sig=x' => -> { not_found('<Error><Code>NoSuchKey</Code></Error>') },
       )
 
       Dir.mktmpdir do |dir|
@@ -113,6 +117,27 @@ RSpec.describe RailsTia::Http do
         expect { http.download('/jobs/1/artifacts', File.join(dir, 'a.zip')) }
           .to raise_error(described_class::Error, %r{GET https://gitlab.example.test/api/v4/jobs/1/artifacts failed: Errno::ECONNRESET})
       end
+    end
+
+    it 'keeps the body of a 404 response in the error and writes no file' do
+      server = TCPServer.new('127.0.0.1', 0)
+      thread = Thread.new do
+        client = server.accept
+        client.readpartial(4096)
+        client.write("HTTP/1.1 404 Not Found\r\nContent-Length: 11\r\nConnection: close\r\n\r\n{\"message\"}")
+        client.close
+      end
+      local = described_class.new(base_url: "http://127.0.0.1:#{server.addr[1]}")
+
+      Dir.mktmpdir do |dir|
+        path = File.join(dir, 'map.json.gz')
+        expect { local.download('/map.json.gz', path) }
+          .to raise_error(described_class::NotFound) { |error| expect(error.body).to eq('{"message"}') }
+        expect(File.exist?(path)).to be(false)
+      end
+    ensure
+      thread&.join
+      server&.close
     end
 
     it 'fails when the connection closes before Content-Length bytes arrive' do

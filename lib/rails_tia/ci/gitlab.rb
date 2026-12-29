@@ -10,7 +10,7 @@ require 'rails_tia/ci/map_comparison'
 
 module RailsTia
   module Ci
-    # GitLab CI adapter. Authenticates with the job's CI_JOB_TOKEN (GitLab 18.3 or later).
+    # GitLab CI adapter. Authenticates with the job's CI_JOB_TOKEN (GitLab Premium or Ultimate, 18.3 or later).
     #
     # The job token cannot read merge request diffs, so changed files come from a two-commit git diff.
     class Gitlab < Base
@@ -34,6 +34,11 @@ module RailsTia
       JOB_TOKEN_HINT = 'If GitLab rejected CI_JOB_TOKEN: listing pipelines and jobs with it needs GitLab 18.3 or later, ' \
                        'and a project that limits its own job token with fine-grained permissions must allow ' \
                        'READ_PIPELINES and READ_JOBS'.freeze
+
+      # GitLab's answer to an artifact download with a job token on a plan that does not include it.
+      PLAN_REJECTION = '404 Project Not Found'.freeze
+      PLAN_HINT = 'rails_tia requires GitLab Premium or Ultimate: on lower plans, GitLab does not let jobs download ' \
+                  'artifacts with CI_JOB_TOKEN'.freeze
 
       def self.available?
         !ENV['CI_API_V4_URL'].to_s.empty? && !ENV['CI_PROJECT_ID'].to_s.empty?
@@ -290,10 +295,11 @@ module RailsTia
       # A single file at a fixed path, such as a map merged in each job, can be extracted by GitLab
       # so the rest of the artifacts (logs, coverage) is never transferred.
       # The job listing already showed a downloadable archive with the same token, so a 404 or 410
-      # means this candidate lacks the file. Other HTTP and transport errors fail the fetch.
+      # means this candidate lacks the file, unless the plan rejects the token (see download_artifacts).
+      # Other HTTP and transport errors fail the fetch.
       def download_file(job, path, dest_dir)
         output = File.join(dest_dir, "job_#{job['id']}_0_#{File.basename(path)}")
-        http.download("/projects/#{project_id}/jobs/#{job['id']}/artifacts/#{encode_artifact_path(path)}", output)
+        download_artifacts(job, "/#{encode_artifact_path(path)}", output)
       rescue Http::NotFound, Http::Gone => e
         raise UnusablePipeline, "#{path} not found in artifacts of #{job['name']}: #{e.message}"
       rescue Http::Denied => e
@@ -306,7 +312,7 @@ module RailsTia
       # Spool the archive to disk so large artifacts are not held in memory.
       def download_archive(job, dest_dir)
         Dir.mktmpdir('archive-', dest_dir) do |spool|
-          archive = http.download("/projects/#{project_id}/jobs/#{job['id']}/artifacts", File.join(spool, 'artifacts.zip'))
+          archive = download_artifacts(job, '', File.join(spool, 'artifacts.zip'))
           with_artifact_zip(archive) do |zip|
             zip.entries.reject(&:directory?).select { |entry| fragment_entry?(entry.name) }.sort_by(&:name)
                .each_with_index.map do |entry, index|
@@ -325,6 +331,15 @@ module RailsTia
         raise Http::Error, "Cannot fetch artifacts for #{job['name']}: #{e.message}"
       rescue Zip::Error => e
         raise UnusablePipeline, "Invalid artifacts archive for #{job['name']}: #{e.message}"
+      end
+
+      # Every candidate would get the same answer, so skipping them would hide the cause behind a full run each time.
+      def download_artifacts(job, path, output)
+        http.download("/projects/#{project_id}/jobs/#{job['id']}/artifacts#{path}", output)
+      rescue Http::NotFound => e
+        raise unless e.body.to_s.include?(PLAN_REJECTION)
+
+        raise Http::Error, "#{e.message}. #{PLAN_HINT}"
       end
 
       def with_artifact_zip(path)

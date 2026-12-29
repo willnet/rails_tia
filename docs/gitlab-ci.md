@@ -14,7 +14,9 @@ ci:
 
 ## Requirements
 
-The adapter requires GitLab 18.3 or later. It authenticates with the job's `CI_JOB_TOKEN`, so no access token is needed. If the project restricts its job token with [fine-grained permissions](https://docs.gitlab.com/ci/jobs/fine_grained_permissions/), allow `READ_PIPELINES` and `READ_JOBS`. `RAILS_TIA_GITLAB_TOKEN` is no longer read.
+The adapter requires GitLab Premium or Ultimate, version 18.3 or later. On lower plans, GitLab does not let jobs [download artifacts](https://docs.gitlab.com/api/job_artifacts/) with `CI_JOB_TOKEN`, so `map fetch` fails with an error that names the required plan.
+
+No access token is needed, because the adapter authenticates with the job's `CI_JOB_TOKEN`. If the project restricts its job token with [fine-grained permissions](https://docs.gitlab.com/ci/jobs/fine_grained_permissions/), allow `READ_PIPELINES` and `READ_JOBS`. `RAILS_TIA_GITLAB_TOKEN` is no longer read.
 
 Merge request pipelines that run in a fork are unsupported, because the fork's job token cannot read the parent project's map pipelines. Run them in the parent project instead.
 
@@ -90,7 +92,7 @@ Fetch skips a candidate and prints the reason on standard error if any of the fo
 
 If no candidate is usable, `map fetch` removes the local map and succeeds, so selection runs the full suite with `reason_code` `missing_map`. Track that reason in the [run history](reports.md#run-history) to notice a map that is never usable, for example after a configuration mistake.
 
-Authentication failures, errors listing pipelines or jobs, artifact download errors other than HTTP 404 and 410, and transport errors fail the fetch and keep the existing map. When GitLab rejects the job token, the message names the required GitLab version and permissions.
+Authentication failures, errors listing pipelines or jobs, artifact download errors other than HTTP 404 and 410, and transport errors fail the fetch and keep the existing map. When GitLab rejects the job token, the message names the required GitLab version and permissions. An HTTP 404 also fails the fetch if it means that the project's plan does not allow the download.
 
 ## Auditing a failed full run
 

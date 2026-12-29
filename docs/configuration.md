@@ -143,7 +143,7 @@ Rubydex resolves indexed namespaces and ancestors, including inherited constants
 
 ### GitLab
 
-Fetch requires GitLab 18.3 or later and uses `CI_JOB_TOKEN`. For candidate selection and required permissions, see the [GitLab CI guide](gitlab-ci.md).
+Fetch requires GitLab Premium or Ultimate, version 18.3 or later, and uses `CI_JOB_TOKEN`. For candidate selection and required permissions, see the [GitLab CI guide](gitlab-ci.md).
 
 | Key | Default | Purpose |
 | --- | --- | --- |
