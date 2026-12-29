@@ -258,6 +258,10 @@ A baseline failure counts as pre-existing only if its testcase also failed in th
 
 Unreadable baseline XML invalidates the audit because it may indicate the wrong directory. Recursive discovery can also include the current run in its own baseline. The audit rejects overlapping files by device and inode to detect links, while allowing independent runs with identical contents. Baseline and ignore-list exclusions are recorded separately from misses.
 
+A pass on retry does not show that the change is unrelated to a failure, because the change itself can make a test unstable. The audit marks such a miss but keeps it in `missed_specs` and in the exit status. Projects that judge by the retry opt in with `--fail-on unresolved`. The retry is a separate input, because file names and modification times do not reliably tell which run came first. RSpec's example status file cannot replace it, because the file carries over results from earlier runs.
+
+A wrong match would make a missed failure look resolved, so each name must identify exactly one testcase in both runs. Anything uncertain stays unresolved. For the same reason, missing retry results do not invalidate the audit. A run without failures has nothing to retry, and CI may skip the retry when many tests fail. Unreadable retry XML does invalidate it, as with the baseline.
+
 ## Regression tests with a Rails application
 
 The [Rails fixture](../test_apps/rails_app/README.md) shares the root bundle and lives under `test_apps/` to keep its tests outside default RSpec discovery and the distributed gem.
@@ -278,7 +282,7 @@ The SHA-256 digest of the uncompressed map JSON identifies the map used for pred
 
 Passing the selection report to `audit` carries the prediction's UUID into the audit record. Two predictions can select the same specs from different changed files or maps and still be evaluated separately. A plain list of predicted paths carries no prediction ID.
 
-For parallel suites, the caller can supply the expected XML paths relative to the JUnit directory. Audit records whether every expected file could be parsed as JUnit and whether the inputs identify the spec for every failure. All shards can arrive even when a failing testcase has no file path. Without an expected file list, completeness is unknown. Invalid audit inputs produce a null list of missed specs so they can be excluded from missed-failure counts.
+For parallel suites, the caller can supply the expected XML paths relative to the JUnit directory. Audit records whether every expected file could be parsed as JUnit and whether the inputs identify the spec for every failure. All shards can arrive even when a failing testcase has no file path. An error outside the testcases, such as in an `after(:context)` hook, has none either and appears only in the counts of the suite. Audit rejects both, because the failing spec may be one that the prediction missed. In a baseline, such an error can only leave a miss in the report. In a retry, it may come from any of the retried specs, so no failure counts as passed. Neither invalidates the audit. Without an expected file list, completeness is unknown. Invalid audit inputs produce a null list of missed specs so they can be excluded from missed-failure counts.
 
 If saving optional history fails, rails_tia warns on standard error so other RSpec formatters can finish writing JUnit and each command can return its primary result. Failure to save the working map or read a prediction supplied as audit input still fails the operation.
 

@@ -15,7 +15,8 @@ module RailsTia
     FIELDS = {
       'select' => %w(full_run reason_code forced spec_ratio time_ratio prediction prediction_error
                      changed_files_source base_sha changed_files map_id),
-      'audit' => %w(against prediction_id valid missed_specs baseline_excluded_specs ignored_specs),
+      'audit' => %w(against prediction_id valid missed_specs retry_passed_specs baseline_excluded_specs
+                   ignored_specs),
       'map_merge' => %w(map_id map_commit_sha generated_at spec_count source_count edge_count),
       'map_worker' => %w(job node worker suite_seconds),
     }.freeze
@@ -107,11 +108,14 @@ module RailsTia
         raise InvalidReport, 'invalid prediction_id' unless id.nil? || (id.is_a?(String) && !id.empty?)
         return unless data['valid']
 
-        %w(missed_specs baseline_excluded_specs ignored_specs).each do |key|
+        %w(missed_specs retry_passed_specs baseline_excluded_specs ignored_specs).each do |key|
           specs = data[key]
           next if specs.nil? && key != 'missed_specs'
 
           raise InvalidReport, "invalid #{key}" unless specs.is_a?(Array) && specs.all?(String)
+        end
+        unless (data['retry_passed_specs'].to_a - data['missed_specs']).empty?
+          raise InvalidReport, 'retry_passed_specs has files that are not in missed_specs'
         end
       when 'map_merge'
         raise InvalidReport, 'invalid map_id' unless data['map_id'].is_a?(String) && !data['map_id'].empty?
@@ -247,6 +251,7 @@ module RailsTia
           'against' => name, 'report_count' => group.sum(&:size),
           'audit_count' => audits.size, 'valid_count' => valid.size, 'invalid_count' => audits.size - valid.size,
           'missed_audit_count' => missed.count(&:any?), 'missed_specs' => tally(missed.flat_map(&:uniq)),
+          'retry_passed_specs' => tally(valid.flat_map { |report| report.data['retry_passed_specs'].to_a.uniq }),
           'baseline_excluded_count' => valid.sum { |report| report.data['baseline_excluded_specs'].to_a.size },
           'ignored_count' => valid.sum { |report| report.data['ignored_specs'].to_a.size },
         }
@@ -362,10 +367,13 @@ module RailsTia
                  "#{plural(group['report_count'], 'report')}, #{group['valid_count']} valid, #{group['invalid_count']} invalid"]
         missed = group['missed_specs']
         if missed.empty?
-          lines << '- no missed failures'
+          lines << (group['valid_count'].positive? ? '- no missed failures' : '- missed failures unknown without a valid audit')
         else
           lines << "- #{plural(group['missed_audit_count'], 'audit')} missed #{plural(missed.size, 'test file')}"
-          missed.each { |spec, count| lines << "  - #{spec} (#{plural(count, 'audit')})" }
+          missed.each do |spec, count|
+            passed = group['retry_passed_specs'][spec]
+            lines << "  - #{spec} (#{plural(count, 'audit')}#{", passed on retry in #{passed}" if passed})"
+          end
         end
         if (group['baseline_excluded_count'] + group['ignored_count']).positive?
           lines << "- excluded: #{group['baseline_excluded_count']} failed at the baseline, #{group['ignored_count']} ignored"

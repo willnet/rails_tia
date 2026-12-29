@@ -63,6 +63,9 @@ The audit lists [excluded failures](audit.md#audit-a-failed-full-run) separately
 | `ignored_specs` | Unpredicted failing test files that match an `--ignore` pattern and are not in `baseline_excluded_specs`. `null` without that option or when the audit is invalid. |
 | `ignore_patterns` | The patterns read from the `--ignore` files, or `null`. |
 | `baseline_junit_file_count` | Number of XML files parsed from `--baseline-junit`, or `null`. |
+| `retry_passed_specs` | The files in `missed_specs` that [passed on retry](audit.md#mark-failures-that-passed-on-retry). `null` without `--retry-junit` or when the audit is invalid. |
+| `retry_junit_file_count` | Number of XML files parsed from `--retry-junit`, or `null`. |
+| `fail_on` | Which misses give exit status 1: `missed` for all of them, or `unresolved` for those not in `retry_passed_specs`. |
 
 ## Summarize the run history
 
@@ -78,7 +81,7 @@ The period includes `--since` and excludes `--until`, using each CI run's latest
 | --- | --- |
 | Selections | Grouped by `changed_files_source`. Only the latest selection of the same changes in a CI run counts, including retries and parallel jobs. Each report without a run ID counts separately. Runs outside merge requests contribute to counts only. |
 | Merge request rates | Full runs by `reason_code`, forced runs, and prediction errors. Executed `spec_ratio` and `time_ratio` count a full run as 100%. Predicted ratios cover runs with a prediction. Percentiles use nearest rank. The executed mean approximates the overall share run when suite size is stable. |
-| Audits | Grouped by `against`. Each run counts the latest audit per change. Include selection reports to identify retries across selection IDs. Without them, `stats` uses `prediction_id`, or commit and comparison target if the ID is missing. Only valid audits with a `missed_specs` array contribute misses. |
+| Audits | Grouped by `against`. Each run counts the latest audit per change. Include selection reports to identify retries across selection IDs. Without them, `stats` uses `prediction_id`, or commit and comparison target if the ID is missing. Only valid audits with a `missed_specs` array contribute misses. For each missed file, the summary also shows in how many audits it passed on retry. |
 | Maps | Selections in the period identify the maps used. `stats` looks up each `map_id` across all merge reports, including older ones, to avoid counting partial or repeated merges. |
 | Generation time | The slowest worker per CI run after retries. Workers are identified by job, [node](usage.md#merge-the-fragments), and `TEST_ENV_NUMBER`. Set a distinct `CI_NODE_INDEX` for each [GitHub Actions matrix entry](github-actions.md#collect-a-map-across-a-matrix). |
 

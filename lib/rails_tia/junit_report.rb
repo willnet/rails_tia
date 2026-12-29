@@ -28,6 +28,8 @@ module RailsTia
       @expected_paths = expected_paths
       @durations = Hash.new(0.0)
       @failed_testcases = {}
+      @testcases = {}
+      @errors_outside_testcases = []
       @parsed = false
       @validation_errors = missing_files.map { |name| "Missing expected JUnit file: #{name}" }
       @parsed_paths = Set.new
@@ -49,10 +51,24 @@ module RailsTia
       @failed_testcases
     end
 
+    # Spec file => [classname, name] pair => results (:passed, :failed, or :skipped) of every testcase with it.
+    def testcases
+      parse
+      @testcases
+    end
+
+    def no_files? = @paths.empty?
+
     # Metrics can use partial aggregates, but Audit must not interpret missing input as success.
     def validation_errors
       parse
       @validation_errors
+    end
+
+    # These are not among the validation errors, because the results of the testcases are still usable.
+    def errors_outside_testcases
+      parse
+      @errors_outside_testcases
     end
 
     def file_ids
@@ -99,6 +115,9 @@ module RailsTia
         return
       end
 
+      if error_outside_testcases?(document)
+        @errors_outside_testcases << "#{path}: An error outside the testcases does not identify its spec file"
+      end
       REXML::XPath.each(document, '//testcase') do |testcase|
         file = normalize(testcase.attributes['file'])
         if file.nil?
@@ -107,9 +126,9 @@ module RailsTia
         end
 
         @durations[file] += testcase.attributes['time'].to_f
-        next unless failed?(testcase)
-
-        (@failed_testcases[file] ||= Set.new) << [testcase.attributes['classname'], testcase.attributes['name']]
+        id = [testcase.attributes['classname'], testcase.attributes['name']]
+        ((@testcases[file] ||= {})[id] ||= []) << result(testcase)
+        (@failed_testcases[file] ||= Set.new) << id if failed?(testcase)
       end
       # An empty suite still counts as a parsed shard.
       @parsed_paths << path
@@ -118,6 +137,22 @@ module RailsTia
       message = "Could not read junit.xml: #{path}: #{e.message}"
       @validation_errors << message
       warn "[rails_tia] #{message}"
+    end
+
+    def result(testcase)
+      return :failed if failed?(testcase)
+
+      testcase.elements.any? { |element| element.name == 'skipped' } ? :skipped : :passed
+    end
+
+    # An error outside the examples, such as in an after(:context) hook or while loading a spec file, appears only
+    # in the counts of the suite or, in a merged report, of the root. The failure counts cannot be compared the same
+    # way, because minitest-junit includes skipped tests in them.
+    def error_outside_testcases?(document)
+      REXML::XPath.match(document, '//testsuites | //testsuite').any? do |suite|
+        errors = suite.attributes['errors'].to_i
+        errors.positive? && errors > REXML::XPath.match(suite, './/testcase/error').size
+      end
     end
 
     def failed?(testcase)

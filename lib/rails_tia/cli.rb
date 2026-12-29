@@ -264,6 +264,13 @@ module RailsTia
         parser.on('--ignore FILE', 'Spec paths or globs, one per line, to exclude from missed failures (repeatable)') do |v|
           (@options[:ignore] ||= []) << v
         end
+        parser.on('--retry-junit DIR', 'JUnit XML from a retry of the failures; missed failures that passed there are marked') do |v|
+          @options[:retry_junit] = v
+        end
+        parser.on('--fail-on TARGET', %w[missed unresolved],
+                  'Exit with status 1 for any miss (missed, default) or only for misses that did not pass on retry (unresolved)') do |v|
+          @options[:fail_on] = v
+        end
       end
 
       unless @options[:junit] && [@options[:predicted], @options[:selection_report]].compact.one?
@@ -273,6 +280,11 @@ module RailsTia
       against = @options.fetch(:against, 'selection')
       if against == 'prediction' && @options[:selection_report].nil?
         warn '[rails_tia] --against prediction requires --selection-report'
+        return 1
+      end
+      fail_on = @options.fetch(:fail_on, 'missed')
+      if fail_on == 'unresolved' && @options[:retry_junit].nil?
+        warn '[rails_tia] --fail-on unresolved requires --retry-junit'
         return 1
       end
 
@@ -305,8 +317,10 @@ module RailsTia
       expected = @options.fetch(:expected_junit, [])
       junit = JunitReport.load_dir(@options[:junit], expected_files: expected)
       baseline = @options[:baseline_junit] && JunitReport.load_dir(@options[:baseline_junit])
+      retried = @options[:retry_junit] && JunitReport.load_dir(@options[:retry_junit])
       result = Audit.new(junit_report: junit, predicted_specs: predicted, full_run: full_run,
-                         input_errors: input_errors || [], baseline_report: baseline, ignore_patterns: patterns).call
+                         input_errors: input_errors || [], baseline_report: baseline, ignore_patterns: patterns,
+                         retry_report: retried, fail_on: fail_on).call
       report = RunReport.for('audit', config)
       report&.write do
         valid = result.validation_errors.empty?
@@ -319,7 +333,14 @@ module RailsTia
           baseline_excluded_specs: valid ? result.baseline_excluded_specs&.sort : nil,
           ignored_specs: valid ? result.ignored_specs&.sort : nil,
           ignore_patterns: patterns, baseline_junit_file_count: baseline&.parsed_file_count,
+          retry_passed_specs: valid ? result.retry_passed_specs&.sort : nil,
+          retry_junit_file_count: retried&.parsed_file_count, fail_on: fail_on,
         }
+      end
+      if retried && result.missed_specs.any?
+        reasons = retried.errors_outside_testcases
+        reasons = ["No retry JUnit XML files found in #{@options[:retry_junit]}"] if retried.no_files?
+        reasons.each { |reason| warn "[rails_tia] #{reason}, so no failure counts as passed on retry" }
       end
       warn result.summary
       result.ok? ? 0 : 1
