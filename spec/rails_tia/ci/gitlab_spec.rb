@@ -385,7 +385,7 @@ RSpec.describe RailsTia::Ci::Gitlab do
   end
 
   describe 'fetching map fragments' do
-    let(:pipeline) { { 'id' => 100, 'created_at' => '2026-09-08T00:00:00Z' } }
+    let(:pipeline) { { 'id' => 100, 'created_at' => Time.now.iso8601 } }
 
     before do
       allow(config).to receive(:gitlab_options).and_return(

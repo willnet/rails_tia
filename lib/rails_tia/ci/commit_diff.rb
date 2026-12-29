@@ -32,6 +32,11 @@ module RailsTia
         files.map { |path| path.delete_prefix(prefix) }
       end
 
+      def commit_time(sha)
+        fetch_commit(sha)
+        Time.at(Integer(git('log', '-1', '--format=%ct', sha)))
+      end
+
       # Resolve a revision to the full SHA of its commit. Only a full SHA is fetched when missing,
       # because a shallow clone cannot resolve other revisions without the history they name.
       def resolve(revision)

@@ -3,7 +3,8 @@ require 'rails_tia/cli'
 RSpec.describe 'GitLab API authentication' do
   around do |example|
     values = { 'CI_API_V4_URL' => 'https://gitlab.example.test/api/v4', 'CI_PROJECT_ID' => '42',
-               'CI_PIPELINE_SOURCE' => 'merge_request_event', 'CI_JOB_TOKEN' => 'secret-job-token',
+               'CI_PIPELINE_SOURCE' => 'merge_request_event', 'CI_MERGE_REQUEST_DIFF_BASE_SHA' => 'a' * 40,
+               'CI_JOB_TOKEN' => 'secret-job-token',
                'RAILS_TIA_GITLAB_TOKEN' => 'leftover-api-token' }
     original = values.keys.to_h { |key| [key, ENV[key]] }
     values.each { |key, value| ENV[key] = value }

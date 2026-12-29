@@ -134,7 +134,7 @@ module RailsTia
         runs = map_runs.to_h { |run| [run.fetch('id'), run] }
         return [] if runs.empty?
 
-        base_time = Time.at(Integer(capture('git', 'log', '-1', '--format=%ct', base_commit)))
+        base_time = commit_diff.commit_time(base_commit)
         oldest = Time.now - (@config.map_max_age_days * 24 * 60 * 60)
         candidates = map_artifacts.filter_map do |artifact|
           run = runs[artifact.dig('workflow_run', 'id')]
