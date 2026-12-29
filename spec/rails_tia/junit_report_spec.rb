@@ -76,6 +76,49 @@ RSpec.describe RailsTia::JunitReport do
     end
   end
 
+  it 'lists the result of every testcase, including those that share a name' do
+    Dir.mktmpdir do |dir|
+      write_junit(dir, 'a.xml', <<~XML)
+        <testsuite>
+          <testcase classname="spec.a_spec" name="x" file="./spec/a_spec.rb"><failure/></testcase>
+          <testcase classname="spec.a_spec" name="y" file="./spec/a_spec.rb"><skipped/></testcase>
+        </testsuite>
+      XML
+      write_junit(dir, 'b.xml', <<~XML)
+        <testsuite>
+          <testcase classname="spec.a_spec" name="x" file="./spec/a_spec.rb"><system-out>log</system-out></testcase>
+          <testcase name="z"/>
+        </testsuite>
+      XML
+
+      expect(described_class.load_dir(dir).testcases).to eq(
+        'spec/a_spec.rb' => { %w(spec.a_spec x) => %i(failed passed), %w(spec.a_spec y) => %i(skipped) },
+      )
+    end
+  end
+
+  outside = '<testcase name="x" file="spec/a_spec.rb"/>'
+  inside = '<testcase name="x" file="spec/a_spec.rb"><error/></testcase>'
+  {
+    'a suite' => [%(<testsuite errors="1">#{outside}</testsuite>), 1],
+    'only the root of several suites' => [%(<testsuites errors="1"><testsuite>#{outside}</testsuite></testsuites>), 1],
+    'only one of several suites' => [%(<testsuites><testsuite errors="1"/><testsuite>#{outside}</testsuite></testsuites>), 1],
+    'a suite, beyond a testcase with two failures' => [
+      '<testsuite failures="1" errors="1"><testcase name="x" file="spec/a_spec.rb"><failure/><failure/></testcase></testsuite>', 1
+    ],
+    'a suite because of its testcase' => [%(<testsuites errors="1"><testsuite errors="1">#{inside}</testsuite></testsuites>), 0],
+  }.each do |name, (xml, count)|
+    it "lists #{count} errors outside the testcases if the error is counted by #{name}" do
+      Dir.mktmpdir do |dir|
+        write_junit(dir, 'a.xml', xml)
+        report = described_class.load_dir(dir)
+
+        expect(report.errors_outside_testcases.size).to eq(count)
+        expect(report.testcases.keys).to eq(%w(spec/a_spec.rb))
+      end
+    end
+  end
+
   it 'keeps results from other files when a job timeout truncates an XML report' do
     Dir.mktmpdir do |dir|
       write_junit(dir, 'a.xml', xml_a)

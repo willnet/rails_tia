@@ -161,13 +161,43 @@ RSpec.describe RailsTia::Stats do
         {
           'against' => 'prediction', 'report_count' => 5, 'audit_count' => 4, 'valid_count' => 3, 'invalid_count' => 1,
           'missed_audit_count' => 2, 'missed_specs' => { 'spec/a_spec.rb' => 2, 'spec/b_spec.rb' => 1 },
+          'retry_passed_specs' => {},
           'baseline_excluded_count' => 1, 'ignored_count' => 2,
         },
         {
           'against' => 'selection', 'report_count' => 1, 'audit_count' => 1, 'valid_count' => 1, 'invalid_count' => 0,
-          'missed_audit_count' => 0, 'missed_specs' => {}, 'baseline_excluded_count' => 0, 'ignored_count' => 0,
+          'missed_audit_count' => 0, 'missed_specs' => {}, 'retry_passed_specs' => {}, 'baseline_excluded_count' => 0, 'ignored_count' => 0,
         },
       ])
+    end
+
+    it 'skips a report whose retry passes are not missed failures' do
+      audit('1', 'prediction', 'missed_specs' => [], 'retry_passed_specs' => %w(spec/a_spec.rb))
+
+      expect(summary).to include('audit' => [], 'skipped_files' => [a_hash_including('error' => /retry_passed_specs/)])
+    end
+
+    it 'does not report that no failure was missed if no audit is valid' do
+      audit('1', 'prediction', 'valid' => false, 'missed_specs' => nil)
+      expect(described_class.load([@dir]).to_text).to include('0 valid, 1 invalid', 'missed failures unknown without a valid audit')
+
+      audit('2', 'prediction', 'missed_specs' => [])
+      expect(described_class.load([@dir]).to_text).to include("1 valid, 1 invalid\n- no missed failures\n")
+    end
+
+    it 'counts in how many audits a missed file passed on retry' do
+      audit('1', 'prediction', 'missed_specs' => %w(spec/a_spec.rb spec/b_spec.rb), 'retry_passed_specs' => %w(spec/a_spec.rb))
+      audit('2', 'prediction', 'missed_specs' => %w(spec/a_spec.rb), 'retry_passed_specs' => [])
+      audit('3', 'prediction', 'missed_specs' => %w(spec/a_spec.rb))
+
+      expect(summary.fetch('audit').first).to include(
+        'missed_specs' => { 'spec/a_spec.rb' => 3, 'spec/b_spec.rb' => 1 }, 'retry_passed_specs' => { 'spec/a_spec.rb' => 1 },
+      )
+      expect(described_class.load([@dir]).to_text).to include(<<~TEXT.chomp)
+        - 3 audits missed 2 test files
+          - spec/a_spec.rb (3 audits, passed on retry in 1)
+          - spec/b_spec.rb (1 audit)
+      TEXT
     end
   end
 
@@ -274,12 +304,13 @@ RSpec.describe RailsTia::Stats do
       report('audit', { 'valid' => true, 'missed_specs' => ['spec/a_spec.rb'] })
       report('audit', { 'valid' => true, 'recorded_at' => '2026-12-11T00:00:00Z' })
       report('audit', { 'valid' => true, 'missed_specs' => [nil] })
+      report('audit', { 'valid' => true, 'missed_specs' => [], 'retry_passed_specs' => 'spec/a_spec.rb' })
       report('audit', { 'missed_specs' => [] })
       report('map_worker', {})
       report('map_merge', { 'map_id' => 'map' })
 
       data = summary
-      expect(data).to include('report_count' => 2, 'skipped_file_count' => 7)
+      expect(data).to include('report_count' => 2, 'skipped_file_count' => 8)
       expect(data.fetch('select').first).to include('merge_request_count' => 1, 'full_run_count' => 1)
       expect(data.fetch('audit').first).to include('missed_specs' => { 'spec/a_spec.rb' => 1 })
     end

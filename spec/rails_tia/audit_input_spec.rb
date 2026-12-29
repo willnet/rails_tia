@@ -7,6 +7,9 @@ RSpec.describe 'JUnit input validation for audits' do
     'a mix of valid and malformed XML files' => { 'ok.xml' => '<testsuite/>', 'broken.xml' => '<testsuite>' },
     'a failing test case with no file attribute' => { 'a.xml' => '<testsuite><testcase><failure/></testcase></testsuite>' },
     'a test case with an error and a blank file attribute' => { 'a.xml' => '<testsuite><testcase file=" "><error/></testcase></testsuite>' },
+    'an error in a hook outside the test cases' => { 'a.xml' => '<testsuite errors="1"><testcase file="spec/a_spec.rb"/></testsuite>' },
+    'an error that kept every test from loading' => { 'ok.xml' => '<testsuite/>', 'a.xml' => '<testsuite tests="0" errors="1"/>' },
+    'an error counted only by the root of merged suites' => { 'a.xml' => '<testsuites errors="1"><testsuite/></testsuites>' },
     'an empty file' => { 'a.xml' => '' },
     'a non-JUnit XML file' => { 'a.xml' => '<unrelated/>' },
   }
@@ -60,6 +63,64 @@ RSpec.describe 'JUnit input validation for audits' do
     end
   end
 
+  it 'names the XML file with an error outside its test cases and still prints the missed failures it found' do
+    Dir.mktmpdir do |root|
+      error = File.join(root, 'junit', 'error.xml')
+      FileUtils.mkdir_p(File.dirname(error))
+      File.write(error, '<testsuite failures="1" errors="1"><testcase file="spec/b_spec.rb"><failure/></testcase></testsuite>')
+
+      expect { expect(audit_with(root)).to eq(1) }.to output(<<~TEXT).to_stderr
+        [rails_tia] Cannot validate audit:
+          - #{error}: An error outside the testcases does not identify its spec file
+        [rails_tia] Missed failures found in the readable results:
+          - spec/a_spec.rb
+          - spec/b_spec.rb
+      TEXT
+    end
+  end
+
+  it 'prints no missed failures if the prediction or the baseline is unusable' do
+    Dir.mktmpdir do |root|
+      File.write(File.join(root, 'a.xml'), '<testsuite><testcase file="spec/a_spec.rb"><failure/></testcase></testsuite>')
+      junit = RailsTia::JunitReport.load_dir(root)
+      [{ input_errors: ['No prediction'] }, { baseline_report: RailsTia::JunitReport.new([]) }].each do |options|
+        result = RailsTia::Audit.new(junit_report: junit, predicted_specs: [], **options).call
+
+        expect(result.summary).to include('Cannot validate audit')
+        expect(result.summary).not_to include('Missed failures')
+      end
+    end
+  end
+
+  # minitest-junit also counts skipped tests as failures.
+  it 'accepts a suite that counts a skipped test case as a failure' do
+    Dir.mktmpdir do |root|
+      File.write(File.join(root, 'a.xml'), <<~XML)
+        <testsuites><testsuite skipped="1" failures="1" errors="0">
+          <testcase file="test/a_test.rb"><skipped/></testcase>
+        </testsuite></testsuites>
+      XML
+
+      expect(RailsTia::Audit.new(junit_report: RailsTia::JunitReport.load_dir(root), predicted_specs: []).call).to be_ok
+    end
+  end
+
+  it 'accepts a suite whose counts match its failing test cases' do
+    Dir.mktmpdir do |root|
+      File.write(File.join(root, 'a.xml'), <<~XML)
+        <testsuites failures="1" errors="1">
+          <testsuite failures="1" errors="1">
+            <testcase file="spec/a_spec.rb"><failure/></testcase><testcase file="spec/a_spec.rb"><error/></testcase>
+          </testsuite>
+        </testsuites>
+      XML
+      result = RailsTia::Audit.new(junit_report: RailsTia::JunitReport.load_dir(root), predicted_specs: %w(spec/a_spec.rb)).call
+
+      expect(result.validation_errors).to eq([])
+      expect(result).to be_ok
+    end
+  end
+
   it 'records unreadable files and retains results from valid files' do
     Dir.mktmpdir do |root|
       ok = File.join(root, 'ok.xml')
@@ -97,6 +158,22 @@ RSpec.describe 'JUnit input validation for audits' do
         expect { expect(audit_with(root, '--baseline-junit', baseline)).to eq(1) }
           .to output(/Cannot validate audit:\n  - Baseline JUnit: /).to_stderr
       end
+    end
+  end
+
+  it 'uses a baseline that has an error outside its test cases' do
+    Dir.mktmpdir do |root|
+      FileUtils.mkdir_p(File.join(root, 'baseline'))
+      File.write(File.join(root, 'baseline', 'a.xml'),
+                 '<testsuite failures="1" errors="1"><testcase name="x" file="spec/a_spec.rb"><failure/></testcase></testsuite>')
+      FileUtils.mkdir_p(File.join(root, 'junit'))
+      File.write(File.join(root, 'junit', 'current.xml'),
+                 '<testsuite failures="1"><testcase name="x" file="spec/a_spec.rb"><failure/></testcase></testsuite>')
+      File.write(File.join(root, 'predicted.txt'), '')
+      args = ['audit', '--root', root, '--junit', File.join(root, 'junit'), '--predicted', File.join(root, 'predicted.txt'),
+              '--baseline-junit', File.join(root, 'baseline')]
+
+      expect { expect(RailsTia::Cli.start(args)).to eq(0) }.to output(/1 also failed at the baseline/).to_stderr
     end
   end
 

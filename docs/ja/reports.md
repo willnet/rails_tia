@@ -63,6 +63,9 @@ bundle exec rails-tia audit --selection-report tmp/rails_tia/reports/select-*.js
 | `ignored_specs` | 予測になかった失敗したテストファイルのうち、`--ignore` のパターンに一致し、`baseline_excluded_specs` に含まれないもの。このオプションを指定しない場合や、監査が無効な場合は `null`。 |
 | `ignore_patterns` | `--ignore` のファイルから読み込んだパターン。または `null`。 |
 | `baseline_junit_file_count` | `--baseline-junit` から読み込んだ XML ファイルの数。または `null`。 |
+| `retry_passed_specs` | `missed_specs` のうち、[リトライで成功した](audit.md#リトライで成功した失敗に印を付ける)ファイル。`--retry-junit` を指定しない場合や、監査が無効な場合は `null`。 |
+| `retry_junit_file_count` | `--retry-junit` から読み込んだ XML ファイルの数。または `null`。 |
+| `fail_on` | 終了ステータスを 1 にする見逃し。`missed` ではすべての見逃し、`unresolved` では `retry_passed_specs` にないもの。 |
 
 ## 実行履歴を集計する
 
@@ -78,7 +81,7 @@ bundle exec rails-tia stats --reports history --since 2026-12-05 --until 2026-12
 | --- | --- |
 | 選択 | `changed_files_source` ごとにまとめます。1 つの CI の実行で同じ変更を選択した場合は、リトライや並列ジョブを含め、最新のものだけを数えます。実行 ID のないレポートは 1 件ずつ数えます。マージリクエスト以外の実行は件数にだけ含まれます。 |
 | マージリクエストの割合 | `reason_code` ごとの全件実行、強制した実行、予測のエラー。実行された `spec_ratio` と `time_ratio` では、全件実行を 100% として数えます。予測の比率は、予測がある実行を対象にします。パーセンタイルは nearest rank 法で求めます。スイートの規模が安定していれば、実行された比率の平均は、全体として実行された割合に近くなります。 |
-| 監査 | `against` ごとにまとめます。各実行では、変更ごとに最新の監査を数えます。選択 ID が異なるリトライを識別するには、選択レポートも含めてください。含めない場合、`stats` は `prediction_id` を使い、ID がなければコミットと比較対象を使います。見逃しとして数えるのは、`missed_specs` の配列を持つ有効な監査だけです。 |
+| 監査 | `against` ごとにまとめます。各実行では、変更ごとに最新の監査を数えます。選択 ID が異なるリトライを識別するには、選択レポートも含めてください。含めない場合、`stats` は `prediction_id` を使い、ID がなければコミットと比較対象を使います。見逃しとして数えるのは、`missed_specs` の配列を持つ有効な監査だけです。見逃したファイルごとに、リトライで成功した監査の数も示します。 |
 | マップ | 期間内の選択から、使われたマップを特定します。部分的なマージや重複したマージを数えないよう、`stats` は古いものも含めたすべてのマージのレポートから各 `map_id` を探します。 |
 | 生成時間 | リトライ後の、CI の実行ごとに最も遅いワーカーの時間。ワーカーは、ジョブ、[ノード](usage.md#フラグメントをマージする)、`TEST_ENV_NUMBER` で識別します。[GitHub Actions のマトリックス](github-actions.md#マトリックスでマップを収集する)では、エントリーごとに異なる `CI_NODE_INDEX` を設定してください。 |
 
