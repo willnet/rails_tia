@@ -39,6 +39,8 @@ rspec-map:
 
 A fixed `.json` or `.json.gz` path lets GitLab serve a single file per node. With a directory or glob (including the default `tmp/rails_tia/fragments`), fetch downloads each node's archive and reads all matching fragments.
 
+Keep the artifacts for at least `map.max_age_days`. If `expire_in` is shorter and a merge request has an old baseline, the artifacts of all pipelines that `map fetch` checks can have expired. The full suite then runs, even if a newer pipeline has a usable map.
+
 ### Separate merge job
 
 To merge all fragments in one job, upload each node's fragments with distinct filenames. Give the merge job `needs: [rspec-map]`, run `bundle exec rails-tia map merge`, and publish `tmp/rails_tia/map.json.gz`. Set `map_job_name` to this job and `map_artifact_path` to its published file. See the [matrix example](github-actions.md#collect-a-map-across-a-matrix).
@@ -74,13 +76,16 @@ To split the selected specs across parallel jobs, run `map fetch` and `select` i
 
 ## How `map fetch` chooses a pipeline
 
-Fetch checks the newest `map_pipeline_candidates` pipelines (default 10) for the configured ref and sources. It uses the first whose map jobs all succeeded and whose maps validate, even if the pipeline later failed or was canceled. Selection records the source pipeline ID as `map_run_id` in the [selection metrics](reports.md#selection-metrics).
+`map fetch` looks at the latest 100 pipelines of each configured source on `map_ref`, except those created more than `map.max_age_days` ago. In a merge request pipeline, it tries pipelines of the baseline commit first, then the others by how close in time to that commit they were created. In any other pipeline, it tries the newest first.
+
+Fetch checks up to `map_pipeline_candidates` pipelines (default 10) in that order. It uses the first whose map jobs all succeeded and whose maps validate, even if the pipeline later failed or was canceled. Standard error names the pipeline and its commit. Selection records the source pipeline ID as `map_run_id` in the [selection metrics](reports.md#selection-metrics).
+
+The time of the baseline comes from Git, which fetches the commit from `origin` if the clone lacks it. If that fails, for example in a job without a checkout, fetch prints a warning and tries the newest pipelines after those of the baseline. The map can then be farther from the baseline, which makes a full run more likely.
 
 Fetch skips a candidate and prints the reason on standard error if any of the following apply.
 
 - its map jobs are missing, incomplete, or not all successful,
-- their artifacts have expired or lack the configured file,
-- a job finished more than `map.max_age_days` ago, or
+- their artifacts have expired or lack the configured file, or
 - a map is empty, corrupt, incomplete, stale, or from another commit.
 
 If no candidate is usable, `map fetch` removes the local map and succeeds, so selection runs the full suite with `reason_code` `missing_map`. Track that reason in the [run history](reports.md#run-history) to notice a map that is never usable, for example after a configuration mistake.

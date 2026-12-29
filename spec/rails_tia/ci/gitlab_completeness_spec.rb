@@ -1,10 +1,13 @@
 require 'rails_tia/cli'
+require 'open3'
 require 'zip'
 
 RSpec.describe 'Completeness checks for GitLab map downloads' do
   around do |example|
-    original = ENV['CI_PROJECT_ID']
-    ENV['CI_PROJECT_ID'] = '42'
+    # CI_PIPELINE_SOURCE is unset, so examples outside merge request pipelines do not depend on where they run.
+    values = { 'CI_PROJECT_ID' => '42', 'CI_PIPELINE_SOURCE' => nil }
+    original = values.keys.to_h { |key| [key, ENV.fetch(key, nil)] }
+    ENV.update(values)
     with_project(['spec/old_spec.rb', 'spec/new_spec.rb']) do |root|
       @root = root
       write_config
@@ -13,7 +16,7 @@ RSpec.describe 'Completeness checks for GitLab map downloads' do
       example.run
     end
   ensure
-    ENV['CI_PROJECT_ID'] = original
+    ENV.update(original)
   end
 
   before do
@@ -36,8 +39,8 @@ RSpec.describe 'Completeness checks for GitLab map downloads' do
     allow(RailsTia::Ci).to receive(:build).and_return(@adapter)
   end
 
-  def pipeline(id, status: 'success', sha: 'pipeline-sha')
-    { 'id' => id, 'status' => status, 'created_at' => Time.now.iso8601, 'sha' => sha }
+  def pipeline(id, status: 'success', sha: 'pipeline-sha', created_at: Time.now)
+    { 'id' => id, 'status' => status, 'created_at' => created_at&.iso8601, 'sha' => sha }
   end
 
   def pipelines(*values)
@@ -89,7 +92,7 @@ RSpec.describe 'Completeness checks for GitLab map downloads' do
   def expect_skipped(message = //)
     expect { expect(fetch).to eq(0) }
       .to output(a_string_including('Skipping map pipeline 100').and(a_string_matching(message))
-        .and(a_string_including('No usable map in the newest map-generation pipeline'))).to_stderr
+        .and(a_string_including('No usable map in the 1 map-generation pipeline checked'))).to_stderr
     expect(File.exist?(@config.map_path)).to be(false)
     expect(fragment_files).to be_empty
   end
@@ -300,7 +303,7 @@ RSpec.describe 'Completeness checks for GitLab map downloads' do
       expect { expect(fetch).to eq(0) }.to output(
         a_string_including('Skipping map pipeline 105 (canceled): Not all map-generation jobs succeeded',
                            'Skipping map pipeline 104 (failed): Artifacts of map are not downloadable',
-                           'Map source pipeline: 103', 'after skipping 2 newer pipelines'),
+                           'Map source pipeline: 103', 'after skipping 2 pipelines'),
       ).to_stderr
       expect(RailsTia::Map.load(@config.map_path).specs).to contain_exactly('spec/31_spec.rb')
     end
@@ -344,7 +347,7 @@ RSpec.describe 'Completeness checks for GitLab map downloads' do
     it 'checks at most map_pipeline_candidates pipelines' do
       use_config("    map_artifact_path: tmp/rails_tia/node-map.json.gz\n    map_pipeline_candidates: 2\n")
       expect(@http).to receive(:get_json).with(a_string_including('/pipelines?')) do |path|
-        expect(path).to include('per_page=2')
+        expect(path).to include('per_page=100')
         [pipeline(105), pipeline(104), pipeline(103)]
       end
       jobs([job(51, status: 'failed')], pipeline_id: 105)
@@ -352,16 +355,16 @@ RSpec.describe 'Completeness checks for GitLab map downloads' do
       expect(@http).not_to receive(:get_json).with(a_string_including('/pipelines/103/jobs'))
 
       expect { expect(fetch).to eq(0) }
-        .to output(/No usable map in the 2 newest map-generation pipelines/).to_stderr
+        .to output(/No usable map in the 2 map-generation pipelines checked/).to_stderr
       expect(File.exist?(@config.map_path)).to be(false)
     end
 
     it 'lists each configured source and merges the pipelines newest first' do
       use_config("    map_artifact_path: tmp/rails_tia/node-map.json.gz\n    map_pipeline_source: [push, schedule]\n")
       # Match the whole query so a status filter cannot creep back in.
-      expect(@http).to receive(:get_json).with('/projects/42/pipelines?ref=master&source=push&per_page=10')
+      expect(@http).to receive(:get_json).with('/projects/42/pipelines?ref=master&source=push&per_page=100')
         .and_return([pipeline(104, status: 'canceled'), pipeline(102)])
-      expect(@http).to receive(:get_json).with('/projects/42/pipelines?ref=master&source=schedule&per_page=10')
+      expect(@http).to receive(:get_json).with('/projects/42/pipelines?ref=master&source=schedule&per_page=100')
         .and_return([pipeline(105, status: 'failed'), pipeline(102)])
       jobs([job(51, status: 'failed')], pipeline_id: 105)
       jobs([job(41)], pipeline_id: 104)
@@ -379,7 +382,7 @@ RSpec.describe 'Completeness checks for GitLab map downloads' do
       jobs([job(41)], pipeline_id: 104)
       node_map(41)
 
-      expect { expect(fetch).to eq(0) }.to output(/Map source pipeline: 104 .*after skipping 1 newer pipeline$/).to_stderr
+      expect { expect(fetch).to eq(0) }.to output(/Map source pipeline: 104 .*after skipping 1 pipeline$/).to_stderr
     end
 
     it 'downloads a map when the job finish time cannot be parsed' do
@@ -419,6 +422,192 @@ RSpec.describe 'Completeness checks for GitLab map downloads' do
 
       expect { expect(fetch).to eq(1) }.to output(/ci.gitlab.map_job_name is required/).to_stderr
       expect(File.binread(@config.map_path)).to eq(@original_map)
+    end
+
+    it 'ignores pipelines older than the map age limit without listing their jobs' do
+      pipelines(pipeline(105, created_at: Time.now - (4 * 86_400)))
+
+      expect { expect(fetch).to eq(0) }.to output(/No map-generation pipeline found within map.max_age_days/).to_stderr
+      expect(File.exist?(@config.map_path)).to be(false)
+    end
+
+    it 'tries a pipeline without a readable creation time' do
+      pipelines(pipeline(105, created_at: nil))
+      jobs([job(51)], pipeline_id: 105)
+      node_map(51)
+
+      expect { expect(fetch).to eq(0) }.to output(/Map source pipeline: 105/).to_stderr
+    end
+
+    describe 'in a merge request pipeline' do
+      around do |example|
+        original = RailsTia::Ci::Gitlab::DIFF_BASE_VARIABLES.to_h { |name| [name, ENV.fetch(name, nil)] }
+        ENV.update(original.transform_values { nil })
+        ENV['CI_PIPELINE_SOURCE'] = 'merge_request_event'
+        git('init', '-q')
+        set_base(commit_at(Time.now - 86_400))
+        example.run
+      ensure
+        ENV.update(original)
+      end
+
+      def git(*arguments, env: {}, root: @root)
+        output, status = Open3.capture2e({ 'GIT_CONFIG_GLOBAL' => File::NULL, 'GIT_CONFIG_NOSYSTEM' => '1' }.merge(env),
+                                         'git', '-c', 'user.name=Test', '-c', 'user.email=test@example.com', *arguments,
+                                         chdir: root)
+        raise "git #{arguments.join(' ')} failed: #{output}" unless status.success?
+
+        output.strip
+      end
+
+      def commit_at(time, root: @root)
+        # An author date that differs from the committer date shows which of the two the order uses.
+        dates = { 'GIT_COMMITTER_DATE' => time.iso8601, 'GIT_AUTHOR_DATE' => (time - (30 * 86_400)).iso8601 }
+        git('commit', '-q', '--allow-empty', '-m', 'base', env: dates, root: root)
+        @base_time = time
+        git('rev-parse', 'HEAD', root: root)
+      end
+
+      def set_base(sha)
+        @base = sha
+        ENV['CI_MERGE_REQUEST_DIFF_BASE_SHA'] = sha
+      end
+
+      def pipeline_near_base(id, hours, sha: "sha-#{id}")
+        pipeline(id, sha: sha, created_at: @base_time + (hours * 3600))
+      end
+
+      # Fail the map jobs of every pipeline and return the IDs in the order in which fetch lists their jobs.
+      def tried_pipelines(output = //)
+        tried = []
+        allow(@http).to receive(:get_json).with(a_string_including('/jobs?')) do |path|
+          tried << path[%r{/pipelines/(\d+)/jobs}, 1].to_i
+          [job(1, status: 'failed')]
+        end
+        expect { expect(fetch).to eq(0) }.to output(output).to_stderr
+        tried
+      end
+
+      it 'tries the maps of the base first, then the others by their distance from it, and the newest first in a tie' do
+        pipelines(pipeline_near_base(109, 23), pipeline_near_base(108, 10, sha: @base), pipeline_near_base(107, 3),
+                  pipeline_near_base(106, 2, sha: 'shared'), pipeline_near_base(105, 1, sha: @base),
+                  pipeline_near_base(104, -1), pipeline_near_base(103, -2, sha: 'shared'), pipeline_near_base(102, -30))
+
+        expect(tried_pipelines).to eq([108, 105, 104, 106, 103, 107, 109, 102])
+      end
+
+      it 'uses the nearest usable map and names its relation to the base' do
+        pipelines(pipeline_near_base(109, 20, sha: 'far'), pipeline_near_base(108, 1, sha: 'near'),
+                  pipeline_near_base(107, 0, sha: @base))
+        jobs([job(71, status: 'canceled')], pipeline_id: 107)
+        jobs([job(81)], pipeline_id: 108)
+        allow_download(@http, '/projects/42/jobs/81/artifacts/tmp/rails_tia/node-map.json.gz', map_json(81, sha: 'near'))
+
+        expect { expect(fetch).to eq(0) }.to output(
+          /Map source pipeline: 108 \(.*, commit near, near the merge request base #{@base}\) after skipping 1 pipeline$/,
+        ).to_stderr
+        expect(RailsTia::Map.load(@config.map_path).commit_sha).to eq('near')
+      end
+
+      it 'names the base commit when its map is used' do
+        pipelines(pipeline(105), pipeline_near_base(104, 1, sha: @base))
+        jobs([job(41)], pipeline_id: 104)
+        allow_download(@http, '/projects/42/jobs/41/artifacts/tmp/rails_tia/node-map.json.gz', map_json(41, sha: @base))
+
+        expect { expect(fetch).to eq(0) }
+          .to output(/Map source pipeline: 104 \(.*, commit #{@base}, the merge request base\)$/).to_stderr
+      end
+
+      it 'does not spend candidates on pipelines older than the map age limit' do
+        set_base(commit_at(Time.now - (4 * 86_400)))
+        use_config("    map_artifact_path: tmp/rails_tia/node-map.json.gz\n    map_pipeline_candidates: 2\n")
+        pipelines(pipeline_near_base(109, 95), pipeline_near_base(108, 25), pipeline_near_base(107, 23),
+                  pipeline_near_base(106, 1), pipeline_near_base(105, 0, sha: @base))
+
+        expect(tried_pipelines).to eq([108, 109])
+      end
+
+      it 'applies map_pipeline_candidates after ordering the pipelines of all sources' do
+        use_config("    map_pipeline_source: [push, schedule]\n    map_pipeline_candidates: 2\n")
+        allow(@http).to receive(:get_json).with(a_string_including('source=push'))
+          .and_return([pipeline_near_base(109, 20), pipeline_near_base(107, 9), pipeline_near_base(103, -1)])
+        allow(@http).to receive(:get_json).with(a_string_including('source=schedule'))
+          .and_return([pipeline_near_base(108, 10), pipeline_near_base(104, 2)])
+
+        expect(tried_pipelines(/No usable map in the 2 map-generation pipelines checked/)).to eq([103, 104])
+      end
+
+      it 'keeps the newest first outside merge request pipelines without running Git' do
+        ENV['CI_PIPELINE_SOURCE'] = 'push'
+        pipelines(pipeline_near_base(107, 0, sha: @base), pipeline_near_base(109, 20), pipeline_near_base(108, 1))
+        expect(Open3).not_to receive(:capture3)
+
+        expect(tried_pipelines).to eq([109, 108, 107])
+      end
+
+      describe 'when the clone lacks the base' do
+        before do
+          # Git reads a directory named origin as the remote if none is configured.
+          @origin = File.join(@root, 'upstream')
+          FileUtils.mkdir_p(@origin)
+          git('init', '-q', root: @origin)
+          git('config', 'uploadpack.allowAnySHA1InWant', 'true', root: @origin)
+          set_base(commit_at(Time.now - (2 * 86_400), root: @origin))
+          pipelines(pipeline_near_base(109, 40), pipeline_near_base(108, 1), pipeline_near_base(107, 9, sha: @base),
+                    pipeline_near_base(106, -3))
+        end
+
+        it 'fetches the base from origin to read its time' do
+          git('remote', 'add', 'origin', @origin)
+
+          expect(tried_pipelines).to eq([107, 108, 106, 109])
+        end
+
+        it 'warns and tries the newest maps after those of the base when Git cannot read the time' do
+          warning = /Trying the newest map pipelines first after any of the base commit/
+          expect(tried_pipelines(warning)).to eq([107, 109, 108, 106])
+
+          FileUtils.rm_rf(File.join(@root, '.git'))
+          expect(tried_pipelines(warning)).to eq([107, 109, 108, 106])
+
+          allow(Open3).to receive(:capture3).and_raise(Errno::ENOENT, 'git')
+          expect(tried_pipelines(warning)).to eq([107, 109, 108, 106])
+        end
+      end
+
+      it 'does not need the base when no pipeline is listed' do
+        ENV['CI_MERGE_REQUEST_DIFF_BASE_SHA'] = nil
+        pipelines
+        expect(Open3).not_to receive(:capture3)
+
+        expect { expect(fetch).to eq(0) }.to output(/No map-generation pipeline found/).to_stderr
+        expect(File.exist?(@config.map_path)).to be(false)
+      end
+
+      it 'fails and preserves the existing map when the pipeline does not identify the base' do
+        ENV['CI_MERGE_REQUEST_DIFF_BASE_SHA'] = nil
+
+        expect(@http).not_to receive(:download)
+        expect_failure
+      end
+
+      it 'fails and preserves the existing map when listing one source fails' do
+        use_config("    map_pipeline_source: [push, schedule]\n")
+        allow(@http).to receive(:get_json).with(a_string_including('source=push')).and_return([pipeline(105, sha: @base)])
+        allow(@http).to receive(:get_json).with(a_string_including('source=schedule'))
+          .and_raise(RailsTia::Http::Error, 'GET failed: 500 Internal Server Error')
+
+        expect_failure
+      end
+
+      it 'fails without trying the next candidate when the nearest one cannot be downloaded' do
+        pipelines(pipeline_near_base(109, 20), pipeline_near_base(108, 1))
+        jobs([job(81)], pipeline_id: 108)
+        allow(@http).to receive(:download).and_raise(RailsTia::Http::Error, 'GET failed: Errno::ECONNRESET')
+        expect(@http).not_to receive(:get_json).with(a_string_including('/pipelines/109/jobs'))
+
+        expect_failure
+      end
     end
   end
 end

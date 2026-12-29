@@ -17,7 +17,7 @@ module RailsTia
       include MapComparison
 
       class AuthenticationError < StandardError; end
-      # A candidate pipeline whose map cannot be used. Fetching moves on to an older candidate.
+      # A candidate pipeline whose map cannot be used. Fetching moves on to the next candidate.
       class UnusablePipeline < StandardError; end
 
       PER_PAGE = 100
@@ -55,7 +55,7 @@ module RailsTia
         ENV['CI_COMMIT_MESSAGE']
       end
 
-      # Use the newest candidate pipeline whose map jobs all succeeded and whose maps validate.
+      # Use the first candidate pipeline whose map jobs all succeeded and whose maps validate.
       # The pipeline status is not checked: a pipeline canceled or failed after its map jobs
       # finished still has a usable map. Problems with a candidate's data skip that candidate;
       # authentication, API, and transport errors fail the fetch.
@@ -66,21 +66,21 @@ module RailsTia
 
         candidates = map_pipeline_candidates
         if candidates.empty?
-          warn '[rails_tia] No map-generation pipeline found'
+          warn '[rails_tia] No map-generation pipeline found within map.max_age_days'
           return []
         end
 
         FileUtils.mkdir_p(dest_dir)
         candidates.each_with_index do |pipeline, index|
           fragments = fetch_pipeline_fragments(pipeline, dest_dir)
-          skipped = index.positive? ? " after skipping #{index} newer #{pipelines(index)}" : ''
-          warn "[rails_tia] Map source pipeline: #{pipeline['id']} (#{pipeline['created_at']})#{skipped}"
+          skipped = index.positive? ? " after skipping #{index} #{pipelines(index)}" : ''
+          warn "[rails_tia] Map source pipeline: #{pipeline['id']} (#{pipeline['created_at']}, " \
+               "commit #{pipeline['sha']}#{base_relation(pipeline)})#{skipped}"
           return fragments
         rescue UnusablePipeline, Map::FormatError => e
           warn "[rails_tia] Skipping map pipeline #{pipeline['id']} (#{pipeline['status']}): #{e.message}"
         end
-        count = candidates.size == 1 ? '' : "#{candidates.size} "
-        warn "[rails_tia] No usable map in the #{count}newest map-generation #{pipelines(candidates.size)}"
+        warn "[rails_tia] No usable map in the #{candidates.size} map-generation #{pipelines(candidates.size)} checked"
         []
       end
 
@@ -148,15 +148,58 @@ module RailsTia
         end
       end
 
-      # GitLab accepts one source per request, so list each source and merge the newest pipelines.
+      # Apply the limit last. Otherwise pipelines that are too old or far from the base could use it up while a usable
+      # map remains.
       def map_pipeline_candidates
-        limit = options.fetch('map_pipeline_candidates')
+        oldest = oldest_map_time
+        recent = map_pipelines.reject { |pipeline| (time = created_at(pipeline)) && time < oldest }
+        sort_candidates(recent).first(options.fetch('map_pipeline_candidates'))
+      end
+
+      # Prefer a map of the base commit, then the pipeline created closest in time to it. select covers the difference
+      # between the two commits, so the order only affects how much of the suite runs.
+      def sort_candidates(pipelines)
+        newest_first = pipelines.sort_by { |pipeline| -pipeline['id'].to_i }
+        return newest_first if pipelines.empty? || !merge_request?
+
+        of_base, others = newest_first.partition { |pipeline| pipeline['sha'] == base_commit }
+        time = base_commit_time
+        # The index keeps the newest first among equal distances, because sort_by is not stable.
+        others = others.sort_by.with_index { |pipeline, i| [(created_at(pipeline).to_f - time.to_f).abs, i] } if time
+        of_base + others
+      end
+
+      # A job that only fetches the map may have neither Git nor a checkout.
+      def base_commit_time
+        commit_diff.commit_time(base_commit)
+      rescue Git::CommandError, SystemCallError => e
+        warn '[rails_tia] Trying the newest map pipelines first after any of the base commit, because Git cannot read ' \
+             "the time of that commit: #{e.message}"
+        nil
+      end
+
+      def created_at(pipeline)
+        Time.iso8601(pipeline['created_at'].to_s)
+      rescue ArgumentError
+        nil
+      end
+
+      def oldest_map_time = Time.now - (@config.map_max_age_days * 24 * 60 * 60)
+
+      def base_relation(pipeline)
+        return unless merge_request?
+
+        pipeline['sha'] == base_commit ? ', the merge request base' : ", near the merge request base #{base_commit}"
+      end
+
+      # GitLab accepts one source per request.
+      def map_pipelines
         pipelines = Array(options.fetch('map_pipeline_source')).flat_map do |source|
           # Encode values so refs containing characters such as + or # are not altered.
-          query = URI.encode_www_form(ref: options.fetch('map_ref'), source: source, per_page: limit)
+          query = URI.encode_www_form(ref: options.fetch('map_ref'), source: source, per_page: PER_PAGE)
           explain_job_token_error('Cannot list map pipelines') { http.get_json("/projects/#{project_id}/pipelines?#{query}") }
         end
-        pipelines.uniq { |pipeline| pipeline['id'] }.sort_by { |pipeline| -pipeline['id'].to_i }.first(limit)
+        pipelines.uniq { |pipeline| pipeline['id'] }
       end
 
       # Validate everything in staging; do not publish partial fragments if any step fails.
@@ -225,7 +268,7 @@ module RailsTia
       # A map is generated while its job runs, so a job that finished before the freshness cutoff
       # produced a stale map. Skip the download in that case.
       def validate_map_job_age!(jobs)
-        cutoff = Time.now - (@config.map_max_age_days * 24 * 60 * 60)
+        cutoff = oldest_map_time
         old = jobs.find do |job|
           finished = job['finished_at'] && Time.iso8601(job['finished_at'])
           finished && finished < cutoff

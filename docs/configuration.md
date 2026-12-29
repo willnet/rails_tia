@@ -148,8 +148,8 @@ Fetch requires GitLab 18.3 or later and uses `CI_JOB_TOKEN`. For candidate selec
 | Key | Default | Purpose |
 | --- | --- | --- |
 | `ci.gitlab.map_ref` | `master` | Git ref that runs the map pipeline. Set to `main` for a pipeline on that branch. |
-| `ci.gitlab.map_pipeline_source` | `schedule` | GitLab pipeline source used for map generation, for example `schedule` or `push`, or a non-empty list such as `[push, schedule]`. Each source is listed separately and the pipelines are merged newest first. |
-| `ci.gitlab.map_pipeline_candidates` | `10` | Maximum number of the newest matching pipelines to check, from 1 to 100. Set to `1` to check only the newest pipeline of any status. If that pipeline's map jobs have not all succeeded, for example because it is still running, selection runs the full suite. |
+| `ci.gitlab.map_pipeline_source` | `schedule` | GitLab pipeline source used for map generation, for example `schedule` or `push`, or a non-empty list such as `[push, schedule]`. The latest 100 pipelines of each source are considered. |
+| `ci.gitlab.map_pipeline_candidates` | `10` | Maximum number of matching pipelines to check, from 1 to 100. A merge request [starts with the pipelines nearest to its baseline](gitlab-ci.md#how-map-fetch-chooses-a-pipeline). Set to `1` to check only the first pipeline in that order, whatever its status. If that pipeline's map jobs have not all succeeded, for example because it is still running, selection runs the full suite. |
 | `ci.gitlab.map_job_name` | `null` | Job name required for fetching. For numeric parallel jobs such as `rspec-map 1/4`, use the base name `rspec-map`. |
 | `ci.gitlab.map_artifact_path` | `tmp/rails_tia/fragments` | Path inside each job's artifacts. A fixed `.json` or `.json.gz` path downloads just that file. A directory or glob downloads the archive and selects matching fragments. |
 
