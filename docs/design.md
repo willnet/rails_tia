@@ -180,6 +180,8 @@ A successful prediction can select zero specs. Authentication failures and error
 
 The GitLab adapter uses the job's `CI_JOB_TOKEN`. An access token for merge request branches would need provisioning and renewal and could not be restricted to protected branches. Map discovery needs the pipeline and job listing endpoints. GitLab has accepted job tokens on both since 18.3, when fine-grained job token permissions became generally available. Earlier versions accept job tokens for artifact downloads but treat these listing requests as anonymous. Authentication errors therefore name the minimum version and required permissions. A project's own job token can read it unless its fine-grained settings restrict access.
 
+The adapter requires GitLab Premium or Ultimate, because GitLab accepts job tokens for artifact downloads only on these plans. On a lower plan, GitLab answers the download as if the project did not exist, although the same token has just listed the project's jobs. The adapter recognizes this answer and fails. If it treated the answer as a missing artifact, it would skip every pipeline, and each merge request would run the full suite without a visible cause.
+
 The job token cannot read merge request diffs or compare commits. A two-commit Git diff needs only the base and `CI_COMMIT_SHA`, so it works in a shallow clone. The adapter fetches a missing base or map commit by SHA. It adds `--depth=1` only for an already shallow clone to preserve the checkout's history.
 
 The adapter chooses the first available base in this order.

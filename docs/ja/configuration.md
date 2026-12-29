@@ -143,7 +143,7 @@ Rubydex は、継承された定数を含め、インデックス済みの名前
 
 ### GitLab
 
-取得には GitLab 18.3 以降が必要で、`CI_JOB_TOKEN` を使います。候補の選び方と必要な権限については [GitLab CI のガイド](gitlab-ci.md)を参照してください。
+取得には GitLab の Premium または Ultimate プランとバージョン 18.3 以降が必要で、`CI_JOB_TOKEN` を使います。候補の選び方と必要な権限については [GitLab CI のガイド](gitlab-ci.md)を参照してください。
 
 | キー | デフォルト | 用途 |
 | --- | --- | --- |
